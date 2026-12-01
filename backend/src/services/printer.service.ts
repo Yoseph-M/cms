@@ -22,6 +22,8 @@ export interface PrinterStation {
   transport: PrintTransport;
   deviceName?: string | null;
   macAddress: string | null;
+  /** MAC printed on the device label; display-only, never used for printing. */
+  hardwareMac?: string | null;
   vendorId: string | null;
   productId: string | null;
   ip: string | null;
@@ -57,6 +59,7 @@ async function loadPrintersFromDb(): Promise<PrinterStation[]> {
     transport: r.transport,
     deviceName: r.deviceName ?? null,
     macAddress: r.macAddress,
+    hardwareMac: r.hardwareMac ?? null,
     vendorId: r.vendorId,
     productId: r.productId,
     ip: r.ip ?? null,
