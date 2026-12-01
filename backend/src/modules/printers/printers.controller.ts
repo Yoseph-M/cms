@@ -22,6 +22,7 @@ interface IncomingStation {
   transport?: string;
   deviceName?: string | null;
   macAddress?: string | null;
+  hardwareMac?: string | null;
   vendorId?: string | null;
   productId?: string | null;
   ip?: string | null;
@@ -39,6 +40,20 @@ function isUsableBluetoothIdentifier(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
   return MAC_ADDRESS.test(trimmed) || WEB_BLUETOOTH_DEVICE_ID.test(trimmed);
+}
+
+/**
+ * Normalises the optional label MAC to AA:BB:CC:DD:EE:FF.
+ *
+ * Returns null when nothing was supplied (most printers have no label MAC, and
+ * older clients never send the field at all), and `undefined` only when the
+ * value is present but malformed — the caller turns that into a 400.
+ */
+function normaliseHardwareMac(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  const trimmed = String(value).trim();
+  if (!trimmed) return null;
+  return MAC_ADDRESS.test(trimmed) ? trimmed.replace(/-/g, ':').toUpperCase() : undefined;
 }
 
 export async function updatePrinters(req: AuthenticatedRequest, res: Response) {
@@ -71,7 +86,16 @@ export async function updatePrinters(req: AuthenticatedRequest, res: Response) {
           error: 'BLUETOOTH transport requires the printer id from a scan, or its MAC address',
         });
       }
-    } else if (s.transport === 'USB') {
+    }
+    // The label MAC is optional, but a malformed one is rejected rather than
+    // stored: it is what the owner reads off the printer to identify it.
+    if (normaliseHardwareMac(s.hardwareMac) === undefined) {
+      return res.status(400).json({
+        error: `Invalid MAC address: ${String(s.hardwareMac)} — expected AA:BB:CC:DD:EE:FF`,
+      });
+    }
+
+    if (s.transport === 'USB') {
       if (!s.vendorId || typeof s.vendorId !== 'string' || !s.productId || typeof s.productId !== 'string') {
         return res.status(400).json({ error: 'USB transport requires valid Vendor ID and Product ID' });
       }
@@ -98,6 +122,7 @@ export async function updatePrinters(req: AuthenticatedRequest, res: Response) {
           transport: (s.transport as any) ?? 'BLUETOOTH',
           deviceName: s.deviceName ?? null,
           macAddress: s.macAddress ?? null,
+          hardwareMac: normaliseHardwareMac(s.hardwareMac) ?? null,
           vendorId: s.vendorId ?? null,
           productId: s.productId ?? null,
           ip: s.ip ?? null,
@@ -131,6 +156,13 @@ export async function updatePrinter(req: AuthenticatedRequest, res: Response) {
   if (updates.transport === 'BLUETOOTH' && updates.macAddress && !isUsableBluetoothIdentifier(updates.macAddress)) {
     return res.status(400).json({ error: `Invalid Bluetooth printer id: ${updates.macAddress}` });
   }
+  const hardwareMac = normaliseHardwareMac(updates.hardwareMac);
+  if (hardwareMac === undefined) {
+    return res.status(400).json({
+      error: `Invalid MAC address: ${String(updates.hardwareMac)} — expected AA:BB:CC:DD:EE:FF`,
+    });
+  }
+
 
   const existing = await prisma.printerStation.findFirst({
     where: { OR: [{ id }, { station: id }] },
@@ -142,6 +174,7 @@ export async function updatePrinter(req: AuthenticatedRequest, res: Response) {
     data: {
       ...(updates.deviceName !== undefined && { deviceName: updates.deviceName }),
       ...(updates.macAddress !== undefined && { macAddress: updates.macAddress }),
+      ...(updates.hardwareMac !== undefined && { hardwareMac }),
       ...(updates.vendorId !== undefined && { vendorId: updates.vendorId }),
       ...(updates.productId !== undefined && { productId: updates.productId }),
       ...(updates.station !== undefined && { station: updates.station }),
@@ -169,6 +202,7 @@ export async function updatePrinter(req: AuthenticatedRequest, res: Response) {
     transport: updated.transport,
     deviceName: updated.deviceName,
     macAddress: updated.macAddress,
+    hardwareMac: updated.hardwareMac,
     vendorId: updated.vendorId,
     productId: updated.productId,
     ip: updated.ip,
