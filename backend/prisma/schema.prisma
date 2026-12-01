@@ -711,6 +711,11 @@ model PrinterStation {
   transport   PrintTransport @default(BLUETOOTH)
   deviceName  String?
   macAddress  String?
+  // The hardware address printed on the device's label (AA:BB:CC:DD:EE:FF).
+  // A browser never reveals it for a Bluetooth printer, so it is optional and
+  // display-only: `macAddress` above stays the value printing looks the paired
+  // device up by.
+  hardwareMac String?
   vendorId    String?
   productId   String?
   // NETWORK transport: the printer's address on the LAN. The backend prints to
