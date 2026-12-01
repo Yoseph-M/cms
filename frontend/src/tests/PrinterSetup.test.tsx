@@ -38,6 +38,7 @@ import { useToastStore } from '../store/toastStore';
 
 const printer = (overrides: Record<string, unknown>) => ({
   macAddress: null,
+  hardwareMac: null,
   vendorId: null,
   productId: null,
   ip: null,
@@ -166,7 +167,7 @@ describe('printer setup', () => {
     expect(document.getElementById('pr-ip')).toBeNull();
   });
 
-  it('shows the Bluetooth printer name without exposing its opaque browser id', async () => {
+  it('shows the Bluetooth printer name and its identifier in the MAC slot', async () => {
     const requestDevice = vi.fn().mockResolvedValue({ id: 'aB3+/xYzQ0AbCdEfGhIj', name: 'XP-58' });
     stubBluetooth({ requestDevice });
     await openScanPanel();
@@ -176,8 +177,10 @@ describe('printer setup', () => {
 
     const sheet = within(screen.getByRole('dialog'));
     expect(await sheet.findByText('XP-58')).toBeInTheDocument();
-    expect(sheet.queryByText('aB3+/xYzQ0AbCdEfGhIj')).not.toBeInTheDocument();
-    expect(sheet.getByText('MAC: Address not available')).toBeInTheDocument();
+    // Desktop Chrome hands out an opaque per-origin id instead of the MAC, so
+    // the MAC slot shows that id rather than saying nothing.
+    expect(sheet.getByText('MAC: aB3+/xYzQ0AbCdEfGhIj')).toBeInTheDocument();
+    expect(sheet.queryByText('MAC: Address not available')).not.toBeInTheDocument();
     expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Bluetooth printer found' }));
 
     fireEvent.click(sheet.getByRole('button', { name: 'Add Printer' }));
@@ -187,6 +190,24 @@ describe('printer setup', () => {
         macAddress: 'aB3+/xYzQ0AbCdEfGhIj',
       })]),
     }));
+  });
+
+  it('shows the MAC typed from the label instead of the browser device id', async () => {
+    (axiosClient.get as any).mockResolvedValue({
+      data: [printer({
+        id: 'bt1',
+        station: 'kitchen',
+        transport: 'BLUETOOTH',
+        macAddress: 'aB3+/xYzQ0AbCdEfGhIj',
+        hardwareMac: 'aa-bb-cc-dd-ee-ff',
+        deviceName: 'XP-58',
+      })],
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('MAC: AA:BB:CC:DD:EE:FF')).toBeInTheDocument();
+    expect(screen.queryByText('MAC: aB3+/xYzQ0AbCdEfGhIj')).not.toBeInTheDocument();
   });
 
   it('uses a saved printer name instead of the station label or Bluetooth id', async () => {
