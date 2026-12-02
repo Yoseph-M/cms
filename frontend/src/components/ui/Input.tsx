@@ -19,16 +19,16 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
         className={cn(
           'group relative flex items-center rounded-lg',
           'bg-background border border-input transition-all duration-200 shadow-sm',
-          // No focus border or ring: clicking into a field used to paint a blue
-          // box around it, which read as a validation error. Focus is carried by
-          // the caret and the icon tint below; only an invalid field is outlined.
+          // Focus is a calm brand-tinted border (never a glowing box, which read
+          // as a validation error). The leading icon and the caret confirm it.
           'hover:border-foreground/20',
+          'focus-within:border-primary/50 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.08)]',
           invalid && 'border-destructive',
           className
         )}
       >
         {leftIcon && (
-          <div className="pl-3 pr-1 text-muted-foreground transition-colors flex items-center">
+          <div className="pl-3 pr-1 text-muted-foreground transition-colors flex items-center group-focus-within:text-primary">
             {leftIcon}
           </div>
         )}
