@@ -53,10 +53,10 @@ export const SettingsGroup = React.forwardRef<HTMLElement, SettingsGroupProps>(
       ref={ref}
       id={id}
       className={cn(
-        'scroll-mt-24 rounded-xl border border-border/60 bg-card text-card-foreground transition-all duration-200',
+        'scroll-mt-24 rounded-2xl border border-border/40 bg-card text-card-foreground transition-[box-shadow,transform,border-color] duration-200 ease-out motion-reduce:transition-none',
         flat
-          ? 'shadow-sm hover:shadow-md hover:border-border'
-          : 'shadow-sm hover:-translate-y-0.5 hover:shadow-md hover:border-border',
+          ? 'shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-14px_rgba(15,23,42,0.10)] hover:border-border'
+          : 'shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-14px_rgba(15,23,42,0.10)] hover:border-border [@media(hover:hover)]:hover:-translate-y-0.5 motion-reduce:hover:translate-y-0 hover:shadow-[0_2px_4px_rgba(15,23,42,0.05),0_18px_40px_-14px_rgba(15,23,42,0.16)]',
         className,
       )}
     >
