@@ -87,6 +87,14 @@ const STATUS_LABEL: Record<string, string> = {
   PAID: 'Paid',
   CANCELLED: 'Cancelled',
 };
+/** Locale key for each status, so the badge speaks the active language. */
+const STATUS_KEY: Record<string, string> = {
+  SERVED: 'served',
+  SUBMITTED: 'submitted',
+  IN_KITCHEN: 'inKitchen',
+  PAID: 'paid',
+  CANCELLED: 'cancelled',
+};
 const STATUS_STYLE: Record<string, string> = {
   SERVED: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/25',
   SUBMITTED: 'bg-sky-500/10 text-sky-700 border-sky-500/25',
@@ -475,13 +483,14 @@ export const ManagerDashboard: React.FC = () => {
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </header>
-            {leaderboard.length === 0 ? (                <p className="py-12 text-center text-sm text-muted-foreground">
-                  {t('managerDash.noWaiterActivity', { defaultValue: 'No waiter activity in this period.' })}
-                </p>
+            {leaderboard.length === 0 ? (
+              <p className="py-12 text-center text-sm text-muted-foreground">
+                {t('managerDash.noWaiterActivity', { defaultValue: 'No waiter activity in this period.' })}
+              </p>
             ) : (
               <ol className="divide-y divide-border/40">
                 {leaderboard.slice(0, 6).map((w, i) => (
-                  <li key={w.waiterId} className="flex items-center gap-3 px-5 py-3">
+                  <li key={w.waiterId} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-secondary/30">
                     <span
                       className={cn(
                         'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-display text-xs font-bold',
@@ -524,11 +533,16 @@ export const ManagerDashboard: React.FC = () => {
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
           <section className="xl:col-span-2 overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm">
             <header className="flex items-center justify-between gap-3 border-b border-border/50 px-5 py-4">
-              <div>
-                <h2 className="font-display text-[15px] font-semibold text-foreground">
-                  {t('managerDash.latestTickets', { defaultValue: 'Latest tickets' })}
-                </h2>
-                <p className="text-xs text-muted-foreground">{t('managerDash.mostRecentActivity', { defaultValue: 'Most recent activity across the room' })}</p>
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600">
+                  <Receipt className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 className="font-display text-[15px] font-semibold text-foreground">
+                    {t('managerDash.latestTickets', { defaultValue: 'Latest tickets' })}
+                  </h2>
+                  <p className="text-xs text-muted-foreground">{t('managerDash.mostRecentActivity', { defaultValue: 'Most recent activity across the room' })}</p>
+                </div>
               </div>
             </header>
             {recentOrders.length === 0 ? (
@@ -536,7 +550,7 @@ export const ManagerDashboard: React.FC = () => {
             ) : (
               <ul className="divide-y divide-border/40">
                 {recentOrders.map((o) => (
-                  <li key={o.id} className="flex items-center gap-4 px-5 py-3">
+                  <li key={o.id} className="flex items-center gap-4 px-5 py-3 transition-colors hover:bg-secondary/30">
                     <span className="font-mono text-[11px] font-semibold text-muted-foreground">
                       #{(o.clientOrderId ?? o.id).slice(0, 6).toUpperCase()}
                     </span>
@@ -554,7 +568,9 @@ export const ManagerDashboard: React.FC = () => {
                         STATUS_STYLE[o.status] ?? 'border-border bg-secondary text-muted-foreground',
                       )}
                     >
-                      {STATUS_LABEL[o.status] ?? o.status}
+                      {t(`managerDash.status.${STATUS_KEY[o.status] ?? 'unknown'}`, {
+                        defaultValue: STATUS_LABEL[o.status] ?? o.status,
+                      })}
                     </span>
                     <span className="hidden font-mono text-[11px] text-muted-foreground sm:block">
                       {new Date(o.createdAt).toLocaleTimeString([], {
@@ -573,21 +589,26 @@ export const ManagerDashboard: React.FC = () => {
 
           <section className="overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm">
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 px-5 py-4">
-              <div>
-                <h2 className="font-display text-[15px] font-semibold text-foreground">
-                  {t('dashboard.sections.bestSellers', { ns: 'owner', defaultValue: 'Best sellers' })}
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  {bestSellerMetric === 'units'
-                    ? t('dashboard.sections.bestSellersDescUnits', {
-                        ns: 'owner',
-                        defaultValue: 'Share of units sold in range',
-                      })
-                    : t('dashboard.sections.bestSellersDesc', {
-                        ns: 'owner',
-                        defaultValue: 'Share of revenue in range',
-                      })}
-                </p>
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <Flame className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 className="font-display text-[15px] font-semibold text-foreground">
+                    {t('dashboard.sections.bestSellers', { ns: 'owner', defaultValue: 'Best sellers' })}
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {bestSellerMetric === 'units'
+                      ? t('dashboard.sections.bestSellersDescUnits', {
+                          ns: 'owner',
+                          defaultValue: 'Share of units sold in range',
+                        })
+                      : t('dashboard.sections.bestSellersDesc', {
+                          ns: 'owner',
+                          defaultValue: 'Share of revenue in range',
+                        })}
+                  </p>
+                </div>
               </div>
               {/* Metric switch and depth selector share one wrapping bar, the
                   same control pair the owner dashboard shows. */}
@@ -704,7 +725,7 @@ const MetricCard: React.FC<{
   icon: React.FC<{ className?: string }>;
   accent: keyof typeof METRIC_ACCENT;
 }> = ({ label, value, caption, icon: Icon, accent }) => (
-  <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-border/60 bg-card p-4 shadow-sm transition-transform hover:-translate-y-0.5 sm:gap-4 sm:p-5">
+  <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-border/60 bg-card p-4 shadow-sm transition-all [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-md sm:gap-4 sm:p-5">
     <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl sm:h-11 sm:w-11', METRIC_ACCENT[accent])}>
       <Icon className="h-5 w-5" />
     </span>
