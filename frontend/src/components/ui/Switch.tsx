@@ -15,7 +15,8 @@ const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
       disabled={disabled}
       onClick={() => onCheckedChange?.(!checked)}
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-[30ms] ease-linear active:scale-95",
+        // 24×44 is the smallest comfortable thumb target on a touch POS.
+        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 ease-out active:scale-95 motion-reduce:transition-none",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         "disabled:cursor-not-allowed disabled:opacity-50",
         checked ? "bg-primary" : "bg-input",
@@ -25,8 +26,8 @@ const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
     >
       <span
         className={cn(
-          "pointer-events-none block h-4 w-4 rounded-full bg-background ring-0 transition-transform duration-[30ms] ease-linear",
-          checked ? "translate-x-4" : "translate-x-0"
+          "pointer-events-none block h-5 w-5 rounded-full bg-background shadow-sm ring-0 transition-transform duration-150 ease-out",
+          checked ? "translate-x-5" : "translate-x-0"
         )}
       />
     </button>
