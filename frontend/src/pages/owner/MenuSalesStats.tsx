@@ -24,7 +24,6 @@ import { Card, CardContent } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
-import { ChartToggle } from '../../components/ui/TremorWidgets';
 import { LoadingState } from '../../components/common/LoadingState';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency } from '../../utils/currency';
@@ -286,24 +285,17 @@ export const MenuSalesStats: React.FC = () => {
 
   const maxQty = Math.max(1, ...rows.map((r) => r.totalQty));
 
-  /* Which yardstick "top seller" uses — kept in lock-step with the active sort
-     so the headline and the top table row can never name different items. */
-  const metric: 'units' | 'revenue' = sortBy.startsWith('revenue') ? 'revenue' : 'units';
-  const setMetric = (value: string) => setSortBy(value === 'revenue' ? 'revenue-desc' : 'qty-desc');
-
-  /** Best-selling item in the current view — the item-first headline. */
+  /* The headline always counts units — a single, unambiguous yardstick that
+     matches "Times sold" in the table below. (There used to be a Units /
+     Revenue switch here; it duplicated the sort menu and made the card look
+     like it disagreed with the rows.) */
   const topSeller = useMemo(
     () =>
       rows.reduce<{ name: string; totalQty: number; totalRevenue: number } | null>(
-        (best, r) => {
-          if (best === null) return r;
-          const current = metric === 'units' ? r.totalQty : r.totalRevenue;
-          const leader = metric === 'units' ? best.totalQty : best.totalRevenue;
-          return current > leader ? r : best;
-        },
+        (best, r) => (best === null || r.totalQty > best.totalQty ? r : best),
         null,
       ),
-    [rows, metric],
+    [rows],
   );
   const activeRangeLabel = RANGE_OPTIONS.find((r) => r.key === range)
     ? t(`itemSales.${RANGE_OPTIONS.find((r) => r.key === range)!.labelKey}`)
@@ -350,8 +342,7 @@ export const MenuSalesStats: React.FC = () => {
             </span>
             <div className="min-w-0">
               <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                {t('itemSales.topSeller')} ·{' '}
-                {t(metric === 'units' ? 'itemSales.metricUnits' : 'itemSales.metricRevenue')}
+                {t('itemSales.topSeller')}
               </p>
               <p
                 className="truncate font-display text-base font-bold text-foreground"
@@ -388,7 +379,7 @@ export const MenuSalesStats: React.FC = () => {
           </div>
 
           <DropdownMenu>
-            <DropdownMenuTrigger aria-label={t('itemSales.filterCategory')} className="shrink-0 h-10">
+            <DropdownMenuTrigger aria-label={t('itemSales.filterCategory')} className="shrink-0 h-11">
               {React.createElement(CATEGORY_META[category].icon, {
                 className: 'w-4 h-4 text-muted-foreground',
               })}
@@ -412,7 +403,7 @@ export const MenuSalesStats: React.FC = () => {
           </DropdownMenu>
 
           <DropdownMenu>
-            <DropdownMenuTrigger aria-label={t('itemSales.filterPeriod')} className="shrink-0 h-10">
+            <DropdownMenuTrigger aria-label={t('itemSales.filterPeriod')} className="shrink-0 h-11">
               <span className="hidden sm:inline">{activeRangeLabel}</span>
               <span className="sm:hidden">{t('itemSales.period')}</span>
             </DropdownMenuTrigger>
@@ -429,20 +420,8 @@ export const MenuSalesStats: React.FC = () => {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {/* Metric quick-switch: units or revenue. It writes through to the
-              sort order below, so the headline card, the bars and the table
-              all rank by the same number. */}
-          <ChartToggle
-            options={[
-              { value: 'units', label: t('itemSales.metricUnits') },
-              { value: 'revenue', label: t('itemSales.metricRevenue') },
-            ]}
-            value={metric}
-            onChange={setMetric}
-          />
-
           <DropdownMenu>
-            <DropdownMenuTrigger aria-label={t('itemSales.sortItems')} className="shrink-0 h-10">
+            <DropdownMenuTrigger aria-label={t('itemSales.sortItems')} className="shrink-0 h-11">
               <ArrowUpDown className="w-4 h-4 text-muted-foreground" />
               <span className="hidden sm:inline">{activeSortLabel}</span>
             </DropdownMenuTrigger>
@@ -479,12 +458,23 @@ export const MenuSalesStats: React.FC = () => {
           message={t('itemSales.noMenuItemsMsg')}
         />
       ) : (
-        <Card>
+        <Card className="overflow-hidden">
+          {/* Table summary — how much the current filter/search is actually
+              showing, so the numbers below are never read as the whole range. */}
+          <div className="flex items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
+            <p className="text-xs font-semibold text-muted-foreground">
+              {t('itemSales.showingItems', { count: rows.length })}
+            </p>
+            <p className="font-mono text-xs tabular-nums text-muted-foreground">
+              {t('itemSales.soldCount', { count: totals.units })} ·{' '}
+              <span className="font-semibold text-foreground">{formatCurrency(totals.revenue)}</span>
+            </p>
+          </div>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border bg-secondary/40 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                  <tr className="sticky top-0 z-10 border-b border-border bg-secondary/60 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground backdrop-blur">
                     <th className="px-4 py-3">{t('itemSales.col_item')}</th>
                     <th className="px-4 py-3 hidden sm:table-cell">{t('itemSales.col_category')}</th>
                     <th className="px-4 py-3 text-right">{t('itemSales.col_timesSold')}</th>
@@ -534,8 +524,17 @@ export const MenuSalesStats: React.FC = () => {
                           {t(`itemSales.cat_${row.category.toLowerCase()}`)}
                         </Badge>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-foreground">
-                        {row.totalQty}
+                      <td className="px-4 py-3 text-right">
+                        <span
+                          className={cn(
+                            'inline-flex min-w-[2.25rem] justify-center rounded-full px-2 py-0.5 font-mono text-xs font-semibold tabular-nums',
+                            row.totalQty > 0
+                              ? 'bg-primary/10 text-primary'
+                              : 'bg-secondary text-muted-foreground',
+                          )}
+                        >
+                          {row.totalQty}
+                        </span>
                       </td>
                       {/* Which hour this item sells best in — the "when" behind
                           the peak-hours heatmap, read per item. */}
@@ -558,7 +557,7 @@ export const MenuSalesStats: React.FC = () => {
                           );
                         })()}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-muted-foreground hidden md:table-cell">
+                      <td className="hidden px-4 py-3 text-right font-mono font-semibold tabular-nums text-foreground md:table-cell">
                         {formatCurrency(row.totalRevenue)}
                       </td>
                     </motion.tr>
