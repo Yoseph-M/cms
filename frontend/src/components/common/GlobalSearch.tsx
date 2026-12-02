@@ -256,7 +256,7 @@ export const GlobalSearch: React.FC = () => {
           key: `printer-${item.id}`,
           group: 'Printers',
           label: item.station === 'kitchen' ? t('globalSearch.ticketPrinter') : String(item.station ?? t('palette.printers')),
-          detail: [item.transport, item.ip, item.macAddress].filter(Boolean).join(' · '),
+          detail: [item.transport, item.ip].filter(Boolean).join(' · '),
           path: '/owner/admin?tab=printers',
         }),
       );
