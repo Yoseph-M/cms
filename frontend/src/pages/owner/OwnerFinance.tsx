@@ -85,6 +85,9 @@ export const OwnerFinance: React.FC = () => {
   const [range, setRange] = useState<DateRange>(() => computeRange('30d'));
   const { setPageTitle, setShowDateRange } = useHeaderStore();
   const { t } = useTranslation('owner');
+  // The cashier's cancel dialog labels its quick-pick reasons in `common`, so
+  // that namespace is what turns a stored reason key into words.
+  const { t: tCommon } = useTranslation('common');
 
   // Reflect the current section in the global header.
   useEffect(() => {
@@ -247,10 +250,35 @@ export const OwnerFinance: React.FC = () => {
    */
   const cancellationReasons = useMemo(
     () =>
-      (cancels.data || []).filter(
-        (d) => !/auto[\s-]*cancel|no settlement received within/i.test(d.reason ?? ''),
-      ),
+      (cancels.data || [])
+        .filter((d) => !/auto[\s-]*cancel|no settlement received within/i.test(d.reason ?? ''))
+        // Most frequent reason first — a report reads top-down.
+        .sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0)),
     [cancels.data],
+  );
+
+  const cancellationTotal = useMemo(
+    () => cancellationReasons.reduce((sum, d) => sum + (Number(d.count) || 0), 0),
+    [cancellationReasons],
+  );
+
+  /**
+   * A reason is normally the words the cashier picked. A ticket cancelled from
+   * the quick-pick list can instead carry the untranslated label key
+   * ("cancelModal.reasonDuplicate"), which is meaningless on a report — read
+   * those back as the shared cancel-dialog wording.
+   */
+  const formatCancelReason = useCallback(
+    (reason: string | null | undefined) => {
+      const raw = (reason ?? '').trim();
+      if (!raw) return t('finance.noReasonGiven', { defaultValue: 'No reason given' });
+      const key = raw.match(/^(?:cashier\.)?cancelModal\.(reason[A-Za-z]+)$/);
+      if (key) {
+        return tCommon(`cashier.cancelModal.${key[1]}`, { defaultValue: raw });
+      }
+      return raw;
+    },
+    [t, tCommon],
   );
 
   const heatmap = useMemo(() => {
@@ -592,7 +620,7 @@ export const OwnerFinance: React.FC = () => {
         </TremorWidget>
 
         <TremorWidget
-          title={t('finance.cancellationAnalysis', { defaultValue: 'Cancellation Analysis' })}
+          title={t('finance.cancellationAnalysis', { defaultValue: 'Cancelled orders' })}
           loading={cancels.loading}
           error={cancels.error}
           onRetry={cancels.refetch}
@@ -600,14 +628,15 @@ export const OwnerFinance: React.FC = () => {
           emptyMsg={t('finance.noCancellations', { defaultValue: 'No cancellations in this period.' })}
           headerExtra={
             <Text className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {t('finance.count', { defaultValue: 'Count' })}
+              {cancellationTotal > 0 && `${cancellationTotal} `}
+              {t('finance.cancellationCount', { defaultValue: 'Cancellations' })}
             </Text>
           }
         >
           <BarList
             data={cancellationReasons.map((d, i) => ({
               key: String(i),
-              name: d.reason || t('finance.noReasonGiven', { defaultValue: 'No reason given' }),
+              name: formatCancelReason(d.reason),
               value: d.count || 0,
             }))}
             color="red"
