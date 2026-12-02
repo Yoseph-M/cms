@@ -167,7 +167,7 @@ describe('printer setup', () => {
     expect(document.getElementById('pr-ip')).toBeNull();
   });
 
-  it('shows the Bluetooth printer name and its identifier in the MAC slot', async () => {
+  it('shows the Bluetooth printer name and never its device id', async () => {
     const requestDevice = vi.fn().mockResolvedValue({ id: 'aB3+/xYzQ0AbCdEfGhIj', name: 'XP-58' });
     stubBluetooth({ requestDevice });
     await openScanPanel();
@@ -177,10 +177,10 @@ describe('printer setup', () => {
 
     const sheet = within(screen.getByRole('dialog'));
     expect(await sheet.findByText('XP-58')).toBeInTheDocument();
-    // Desktop Chrome hands out an opaque per-origin id instead of the MAC, so
-    // the MAC slot shows that id rather than saying nothing.
-    expect(sheet.getByText('MAC: aB3+/xYzQ0AbCdEfGhIj')).toBeInTheDocument();
-    expect(sheet.queryByText('MAC: Address not available')).not.toBeInTheDocument();
+    // The browser id is what printing looks the device up by, but it is never
+    // displayed: it means nothing outside this browser.
+    expect(sheet.queryByText(/aB3\+\/xYzQ0AbCdEfGhIj/)).not.toBeInTheDocument();
+    expect(sheet.queryByText(/MAC/i)).not.toBeInTheDocument();
     expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Bluetooth printer found' }));
 
     fireEvent.click(sheet.getByRole('button', { name: 'Add Printer' }));
@@ -192,7 +192,7 @@ describe('printer setup', () => {
     }));
   });
 
-  it('shows the MAC typed from the label instead of the browser device id', async () => {
+  it('never shows a stored MAC or browser device id on the printer card', async () => {
     (axiosClient.get as any).mockResolvedValue({
       data: [printer({
         id: 'bt1',
@@ -206,8 +206,10 @@ describe('printer setup', () => {
 
     renderPage();
 
-    expect(await screen.findByText('MAC: AA:BB:CC:DD:EE:FF')).toBeInTheDocument();
-    expect(screen.queryByText('MAC: aB3+/xYzQ0AbCdEfGhIj')).not.toBeInTheDocument();
+    expect(await screen.findByText('XP-58')).toBeInTheDocument();
+    expect(screen.queryByText('AA:BB:CC:DD:EE:FF')).not.toBeInTheDocument();
+    expect(screen.queryByText(/aB3\+\/xYzQ0AbCdEfGhIj/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/MAC/i)).not.toBeInTheDocument();
   });
 
   it('uses a saved printer name instead of the station label or Bluetooth id', async () => {
@@ -224,7 +226,8 @@ describe('printer setup', () => {
     renderPage();
 
     expect(await screen.findByText('HP27128')).toBeInTheDocument();
-    expect(screen.queryByText('Ticket printer')).not.toBeInTheDocument();
+    // The routing key ("kitchen") stays internal; the card carries the name.
+    expect(screen.queryByText('kitchen')).not.toBeInTheDocument();
     expect(screen.queryByText('aB3+/xYzQ0AbCdEfGhIj')).not.toBeInTheDocument();
   });
 
