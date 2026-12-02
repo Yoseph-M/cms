@@ -56,7 +56,7 @@ export const Sheet: React.FC<SheetProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px]"
             onClick={onClose}
             aria-hidden
           />
@@ -69,6 +69,7 @@ export const Sheet: React.FC<SheetProps> = ({
             aria-modal="true"
             className={cn(
               'fixed top-0 bottom-0 w-full max-w-md bg-card border-border z-50 flex flex-col shadow-2xl',
+              'motion-reduce:transition-none',
               side === 'right' ? 'right-0 border-l' : 'left-0 border-r',
               className
             )}
@@ -77,7 +78,7 @@ export const Sheet: React.FC<SheetProps> = ({
               <div className="flex items-start justify-between p-6 max-[767px]:p-4 border-b border-border shrink-0">
                 <div>
                   {title && (
-                    <h2 className="text-lg font-semibold text-foreground leading-tight">
+                    <h2 className="text-lg font-semibold tracking-tight text-foreground leading-tight">
                       {title}
                     </h2>
                   )}
@@ -88,7 +89,7 @@ export const Sheet: React.FC<SheetProps> = ({
                 <button
                   onClick={onClose}
                   aria-label={t('a11y.close')}
-                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors"
+                  className="-mr-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -96,7 +97,7 @@ export const Sheet: React.FC<SheetProps> = ({
             )}
             <div className="flex-1 overflow-y-auto p-6 max-[767px]:p-4">{children}</div>
             {footer && (
-              <div className="p-6 max-[767px]:p-4 border-t border-border shrink-0 bg-card">{footer}</div>
+              <div className="p-6 max-[767px]:p-4 border-t border-border shrink-0 bg-secondary/30">{footer}</div>
             )}
           </motion.div>
         </>
