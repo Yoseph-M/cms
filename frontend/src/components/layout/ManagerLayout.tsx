@@ -172,7 +172,7 @@ const ManagerLayoutInner: React.FC = () => {
                       end={'end' in link ? link.end : false}
                       className={({ isActive }) =>
                         `group relative flex items-center ${sidebarCollapsed ? 'justify-center w-12 h-12 mx-auto' : 'gap-4 px-4 h-12'} rounded-2xl text-[15px] font-medium transition-colors ${isActive
-                          ? 'text-[hsl(201_96%_40%)] bg-[hsl(201_96%_50%/0.12)]'
+                          ? 'text-primary bg-primary/10'
                           : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
                         }`
                       }
@@ -181,7 +181,7 @@ const ManagerLayoutInner: React.FC = () => {
                         <>
                           <Icon
                             className={`relative w-5 h-5 shrink-0 transition-colors ${isActive
-                              ? 'text-[hsl(201_96%_45%)]'
+                              ? 'text-primary'
                               : 'text-muted-foreground/70 group-hover:text-muted-foreground'
                               }`}
                             strokeWidth={2.5}
@@ -225,7 +225,7 @@ const ManagerLayoutInner: React.FC = () => {
                   ? 'justify-center w-12 h-12 mx-auto'
                   : 'gap-3 px-4 h-11 w-full',
                 isActive
-                  ? 'text-[hsl(201_96%_40%)] bg-[hsl(201_96%_50%/0.12)]'
+                  ? 'text-primary bg-primary/10'
                   : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70',
               )
             }
@@ -235,7 +235,7 @@ const ManagerLayoutInner: React.FC = () => {
                 <SYSTEM_SETTINGS.icon
                   className={cn(
                     'shrink-0 w-[18px] h-[18px]',
-                    isActive ? 'text-[hsl(201_96%_45%)]' : 'text-muted-foreground/70 group-hover:text-muted-foreground',
+                    isActive ? 'text-primary' : 'text-muted-foreground/70 group-hover:text-muted-foreground',
                   )}
                   strokeWidth={2.25}
                 />
