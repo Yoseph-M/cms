@@ -44,8 +44,8 @@ export const PageHero = React.forwardRef<HTMLElement, PageHeroProps>(
     <header
       ref={ref}
       className={cn(
-        'relative overflow-hidden rounded-xl border border-border/60 bg-card px-6 py-7',
-        'shadow-sm',
+        'relative overflow-hidden rounded-2xl border border-border/40 bg-card px-6 py-7',
+        'shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-14px_rgba(15,23,42,0.10)]',
         'sm:px-8 sm:py-8',
         className,
       )}
