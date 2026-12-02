@@ -284,7 +284,14 @@
     "noWaiterActivity": "በዚህ ጊዜ የአስተናጋጅ እንቅስቃሴ የለም።",
     "latestTickets": "የቅርብ ጊዜ ትእዛዞች",
     "mostRecentActivity": "በአዳራሹ ዙሪያ ያለ የቅርብ ጊዜ እንቅስቃሴ",
-    "noOrdersYet": "ገና ትዕዛዝ የለም።"
+    "noOrdersYet": "ገና ትዕዛዝ የለም።",
+    "status": {
+      "served": "ዝግጁ",
+      "submitted": "አዲስ",
+      "inKitchen": "በድፍያ ላይ",
+      "paid": "የተከፈለ",
+      "cancelled": "የተሰረዘ"
+    }
   },
   "payroll": {
     "title": "የደመወዝ ክፍያ",
@@ -1277,7 +1284,7 @@
     "dayN": "ቀን {{n}}"
   },
   "printers": {
-    "title": "የአውታረ መረብ አታሚዎች",
+    "title": "አታሚዎች",
     "subtitleFull": "ለዚህ ተርሚናል የቲኬት አታሚ እና ጣቢያዎች",
     "subtitleTerminal": "ለዚህ ተርሚናል አታሚ ያዋቅሩ",
     "subtitleManage": "በዚህ ዝርዝር ላይ ያለው የመጀመሪያ አታሚ የኩሽና ቲኬቶችን ያተምሃል። መጠባበቂያ ከፈለጉ ብቻ ይጨምሩ።",
@@ -1332,11 +1339,6 @@
     "networkPrinter": "የኔትወርክ አታሚ",
     "bluetoothPrinter": "የብሉቱዝ አታሚ",
     "unnamedBluetoothPrinter": "ስም የሌለው የብሉቱዝ አታሚ",
-    "macAddress": "MAC",
-    "hardwareMac": "የMAC አድራሻ",
-    "hardwareMacHint": "አማራጭ። በአታሚው ላይ የተጻፈው አድራሻ — አሳሹ ለብሉቱዝ መሣሪያ የሚያየው መለያ ብቻ ነው።",
-    "hardwareMacInvalid": "የMAC አድራሻው ያልተሟላ ነው",
-    "macAddressUnavailable": "አድራሻው አልተገኘም",
     "usbPrinter": "የUSB አታሚ",
     "legacyNetworkNote": "ዚህ ጣቢያ አሁንም ወደ የኔትወርክ አታሚ ይመልከታል{{address}}። ከዚህ ተርሚናል ለማዋቀር ከላይ ወደ ብሉቱዝ ወይም USB ይቀይሩት።",
     "scanDetectMsg": "በአካባቢው ያሉ የ{{kind}} አታሚዎችን ለማግኘት እና አንዱን በራስ-ሰር ለመምረጥ ያብረሱ።",
