@@ -4,9 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { axiosClient } from '../../api/axiosClient';
 import { useToastStore } from '../../store/toastStore';
 import { useSocketStore } from '../../store/socketStore';
-import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Card';
+import { Card, CardContent } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
-import { Input } from '../../components/ui/Input';
 import { DropdownSelect } from '../../components/ui/DropdownSelect';
 import { Badge } from '../../components/ui/Badge';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -30,8 +29,6 @@ interface PrinterStation {
   transport: PrinterTransport;
   deviceName?: string | null;
   macAddress: string | null;
-  /** MAC printed on the device label; display-only, never used for printing. */
-  hardwareMac?: string | null;
   vendorId: string | null;
   productId: string | null;
   ip: string | null;
@@ -44,75 +41,6 @@ interface PrinterStatus {
 
 const DEFAULT_NETWORK_PORT = 9100;
 const BLUETOOTH_MAC_PATTERN = /(?:^|[^\w])((?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2})(?:$|[^\w])/i;
-const BLUETOOTH_MAC_ONLY = /^(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i;
-
-function getBluetoothMac(value: string | null | undefined): string | null {
-  if (!value) return null;
-  return value.match(BLUETOOTH_MAC_PATTERN)?.[1]?.replace(/-/g, ':').toUpperCase() ?? null;
-}
-
-interface AddressSource {
-  transport: PrinterTransport;
-  macAddress: string | null;
-  hardwareMac?: string | null;
-  vendorId?: string | null;
-  productId?: string | null;
-  ip?: string | null;
-  port?: number | null;
-}
-
-type AddressKind = 'mac' | 'bluetoothId' | 'usb' | 'network' | 'unknown';
-
-/**
- * The address line under a printer's name.
- *
- * A browser only hands out a Bluetooth printer's real MAC on Android; on
- * macOS/Windows/Linux Chrome and Edge return an opaque per-origin device id.
- * The line is therefore the MAC when the advertised name or the stored value
- * carries one, and the stored device id otherwise — every card carries an
- * address in its MAC slot instead of a blank. USB printers expose a
- * vendor/product pair and a network station an IP.
- */
-function resolvePrinterAddress(
-  printer: AddressSource,
-  deviceName: string | null | undefined,
-): { kind: AddressKind; value: string | null } {
-  if (printer.transport === 'BLUETOOTH') {
-    // The MAC typed off the printer's label wins: it is the address the owner
-    // can verify, whereas the browser's id only means something to this origin.
-    const labelled = printer.hardwareMac?.trim();
-    if (labelled && BLUETOOTH_MAC_ONLY.test(labelled)) {
-      return { kind: 'mac', value: labelled.replace(/-/g, ':').toUpperCase() };
-    }
-    const fromName = getBluetoothMac(deviceName);
-    if (fromName) return { kind: 'mac', value: fromName };
-    const stored = printer.macAddress?.trim();
-    if (stored && BLUETOOTH_MAC_ONLY.test(stored)) {
-      return { kind: 'mac', value: stored.replace(/-/g, ':').toUpperCase() };
-    }
-    return stored ? { kind: 'bluetoothId', value: stored } : { kind: 'unknown', value: null };
-  }
-  if (printer.transport === 'USB') {
-    const value = [printer.vendorId, printer.productId].filter(Boolean).join(':');
-    return value ? { kind: 'usb', value } : { kind: 'unknown', value: null };
-  }
-  const value = printer.ip ? `${printer.ip}${printer.port ? `:${printer.port}` : ''}` : null;
-  return value ? { kind: 'network', value } : { kind: 'unknown', value: null };
-}
-
-/**
- * Formats a MAC being typed into the label field: hex only, colons every two
- * digits, so "aabbccddeeff" and "aa-bb-cc-dd-ee-ff" both become
- * AA:BB:CC:DD:EE:FF before it is ever stored.
- */
-function normaliseMacInput(value: string): string {
-  return value
-    .replace(/[^0-9a-f]/gi, '')
-    .slice(0, 12)
-    .replace(/(.{2})(?=.)/g, '$1:')
-    .toUpperCase();
-}
-
 function getPrinterName(value: string | null | undefined): string | null {
   if (!value) return null;
   const name = value.replace(BLUETOOTH_MAC_PATTERN, ' ').replace(/[()[\]]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -123,7 +51,6 @@ const EMPTY_FORM = {
   transport: 'BLUETOOTH' as PrinterTransport,
   deviceName: '',
   macAddress: '',
-  hardwareMac: '',
   vendorId: '',
   productId: '',
   ip: '',
@@ -326,7 +253,6 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
       transport,
       deviceName: '',
       macAddress: '',
-      hardwareMac: '',
       vendorId: '',
       productId: '',
       ip: '',
@@ -348,7 +274,6 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
       transport: printer.transport,
       deviceName: printer.deviceName || '',
       macAddress: printer.macAddress || '',
-      hardwareMac: printer.hardwareMac || '',
       vendorId: printer.vendorId || '',
       productId: printer.productId || '',
       ip: printer.ip || '',
@@ -465,14 +390,6 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
         ? Boolean(form.vendorId.trim() && form.productId.trim())
         : Boolean(form.ip.trim());
 
-  // What the scan panel shows for the device just picked: a real MAC when the
-  // browser exposed one, otherwise the browser's device id in the MAC slot.
-  const scannedAddress = resolvePrinterAddress(
-    { transport: 'BLUETOOTH', macAddress: form.macAddress, hardwareMac: form.hardwareMac },
-    scannedName || form.deviceName,
-  );
-  const scannedAddressText = `${t('printers.macAddress')}: ${scannedAddress.value ?? t('printers.macAddressUnavailable')}`;
-
   const handleSave = async () => {
     if (!transportReady) {
       addToast({
@@ -486,23 +403,12 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
       return;
     }
 
-    const typedMac = form.hardwareMac.trim();
-    if (typedMac && !BLUETOOTH_MAC_ONLY.test(typedMac)) {
-      addToast({
-        type: 'error',
-        title: t('printers.hardwareMacInvalid'),
-        message: t('printers.hardwareMacHint'),
-      });
-      return;
-    }
-
     setIsSaving(true);
     try {
       const payload = {
         transport: form.transport,
         deviceName: form.deviceName.trim() || null,
         macAddress: form.transport === 'BLUETOOTH' ? form.macAddress.trim() : null,
-        hardwareMac: typedMac ? typedMac.replace(/-/g, ':').toUpperCase() : null,
         vendorId: form.transport === 'USB' ? form.vendorId.trim() : null,
         productId: form.transport === 'USB' ? form.productId.trim() : null,
         ip: form.transport === 'NETWORK' ? form.ip.trim() : null,
@@ -520,7 +426,6 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
           transport: p.transport,
           deviceName: p.deviceName ?? null,
           macAddress: p.macAddress,
-          hardwareMac: p.hardwareMac ?? null,
           vendorId: p.vendorId,
           productId: p.productId,
           ip: p.ip ?? null,
@@ -673,14 +578,14 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
             const isTesting = testingId === stationId;
             const isTicketPrinter = index === 0;
             const deviceName = browserDeviceNames[stationId] || printer.deviceName || null;
-            const address = resolvePrinterAddress(printer, deviceName);
-            const addressLabel = address.kind === 'mac' || address.kind === 'bluetoothId'
-              ? t('printers.macAddress')
-              : address.kind === 'usb'
-                  ? 'USB'
-                  : address.kind === 'network'
-                    ? 'Network'
-                    : t('printers.macAddress');
+            const TransportIcon = TRANSPORT_META[printer.transport].icon;
+            // Show only what the operator can act on: the device's own name and
+            // how it is connected. A MAC address or the browser's opaque
+            // Bluetooth device id is never shown — nobody behind the counter can
+            // do anything with it, and it only confuses the page.
+            const connection = printer.transport === 'NETWORK'
+              ? t('printers.networkPrinter')
+              : t(TRANSPORT_META[printer.transport].labelKey);
             const displayName = getPrinterName(deviceName)
               || (printer.transport === 'NETWORK' ? printer.ip : null)
               || (printer.transport === 'BLUETOOTH'
@@ -695,24 +600,32 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
               >
                 <Card className="hover:shadow-md transition-shadow">
                   <CardContent className="p-5">
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="flex items-center gap-2">
-                        {getStatusIcon(printer.station)}
-                        <div>
-                          <p className="font-bold">{displayName}</p>
-                          <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                            {`${addressLabel}: ${address.value ?? t('printers.macAddressUnavailable')}`}
-                          </p>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                          <TransportIcon className="h-5 w-5" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate font-bold">{displayName}</p>
+                            {isTicketPrinter && (
+                              <Badge variant="neutral" className="text-[10px]">
+                                {t('printers.ticketPrinter')}
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-muted-foreground">{connection}</p>
                         </div>
                       </div>
-                      {getStatusLabel(printer.station)}
+                      <div className="flex shrink-0 items-center gap-2">
+                        {getStatusIcon(printer.station)}
+                        {getStatusLabel(printer.station)}
+                      </div>
                     </div>
 
-                    {isTicketPrinter && (
-                      <p className="mb-4 text-xs text-muted-foreground">
-                        {t('printers.kitchenSentHere')}
-                      </p>
-                    )}
+                    <p className="mb-4 mt-3 min-h-[1rem] text-xs text-muted-foreground">
+                      {isTicketPrinter ? t('printers.kitchenSentHere') : ''}
+                    </p>
 
                     <div className="flex items-center gap-2">
                       <Button
@@ -731,17 +644,17 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
                           <Tooltip label={t('printers.editPrinter')}>
                             <button
                               onClick={() => openEdit(printer)}
-                              className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                              className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                             >
-                              <Pencil className="w-3.5 h-3.5" />
+                              <Pencil className="w-4 h-4" />
                             </button>
                           </Tooltip>
                           <Tooltip label={t('printers.deletePrinter')}>
                             <button
                               onClick={() => setDeleteTarget(printer)}
-                              className="p-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                              className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           </Tooltip>
                         </>
@@ -794,10 +707,10 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
                         icon: TRANSPORT_META[transport].icon,
                       }))}
                   />
-                </div>
-                <p className="text-xs text-muted-foreground">
+                  <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
                     {t('printers.setupHere')}
-                </p>
+                  </p>
+                </div>
 
                 {/* Network or Bluetooth/USB specific options */}
                 <div className="rounded-xl border border-border bg-secondary/30 p-4 space-y-4">
@@ -818,11 +731,11 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
                             : scannedName ?? t('printers.networkPrinter')}
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
-                          {form.transport === 'BLUETOOTH'
-                            ? scannedAddressText
-                            : form.transport === 'USB'
+                          {form.transport === 'USB'
                             ? `USB ${form.vendorId}:${form.productId}`
-                            : `IP ${form.ip}:${form.port}`}
+                            : form.transport === 'NETWORK'
+                              ? `IP ${form.ip}:${form.port}`
+                              : t('printers.transportBluetooth')}
                         </p>
                       </div>
                     </div>
@@ -856,26 +769,6 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
                         </>
                       )}
                     </Button>
-                  )}
-
-                  {form.transport === 'BLUETOOTH' && (
-                    <div className="mt-3">
-                      <label htmlFor="pr-hardware-mac" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        {t('printers.hardwareMac')}
-                      </label>
-                      <Input
-                        id="pr-hardware-mac"
-                        value={form.hardwareMac}
-                        onChange={(e) => setForm((f) => ({ ...f, hardwareMac: normaliseMacInput(e.target.value) }))}
-                        placeholder="AA:BB:CC:DD:EE:FF"
-                        className="font-mono"
-                        autoComplete="off"
-                        spellCheck={false}
-                      />
-                      <p className="mt-1 text-[11px] text-muted-foreground">
-                        {t('printers.hardwareMacHint')}
-                      </p>
-                    </div>
                   )}
                 </div>
         </div>
