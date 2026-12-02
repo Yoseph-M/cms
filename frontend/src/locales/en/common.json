@@ -284,7 +284,14 @@
     "noWaiterActivity": "No waiter activity in this period.",
     "latestTickets": "Latest tickets",
     "mostRecentActivity": "Most recent activity across the room",
-    "noOrdersYet": "No orders yet."
+    "noOrdersYet": "No orders yet.",
+    "status": {
+      "served": "Ready",
+      "submitted": "New",
+      "inKitchen": "Cooking",
+      "paid": "Paid",
+      "cancelled": "Cancelled"
+    }
   },
   "payroll": {
     "title": "Payroll",
@@ -1277,7 +1284,7 @@
     "dayN": "Day {{n}}"
   },
   "printers": {
-    "title": "LAN Printers",
+    "title": "Printers",
     "subtitleFull": "Ticket printer and stations for this terminal",
     "subtitleTerminal": "Set up the printer for this terminal",
     "subtitleManage": "The first printer on this list prints the kitchen tickets. Add more only if you want a spare.",
@@ -1332,11 +1339,6 @@
     "networkPrinter": "Network printer",
     "bluetoothPrinter": "Bluetooth printer",
     "unnamedBluetoothPrinter": "Unnamed Bluetooth printer",
-    "macAddress": "MAC",
-    "hardwareMac": "MAC address",
-    "hardwareMacHint": "Optional. The address printed on the printer's label — a browser only ever sees an opaque id for a Bluetooth device.",
-    "hardwareMacInvalid": "That MAC address is incomplete",
-    "macAddressUnavailable": "Address not available",
     "usbPrinter": "USB printer",
     "legacyNetworkNote": "This station still points at a network printer{{address}}. Switch it to Bluetooth or USB above to configure it from this terminal instead.",
     "scanDetectMsg": "Scan to detect nearby {{kind}} printers and pick one automatically.",
