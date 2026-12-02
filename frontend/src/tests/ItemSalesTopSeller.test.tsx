@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18next from 'i18next';
@@ -104,16 +104,26 @@ describe('Item Sales — top seller card', () => {
     expect(card.getByText(/25 sold/)).toBeInTheDocument();
   });
 
-  it('re-ranks by revenue when the Revenue metric is selected', async () => {
+  it('has no Units/Revenue filter — one yardstick, the sort menu ranks the table', async () => {
     renderPage();
-    // The name appears in both the headline card and the table row.
     await screen.findAllByText('Burger with fries');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Revenue' }));
+    // The duplicated metric switch is gone; ranking the table is the sort
+    // menu's job (which still offers "Highest revenue").
+    expect(screen.queryByRole('tab', { name: 'Revenue' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Units' })).toBeNull();
+    expect(screen.getByLabelText(/Sort items/)).toBeInTheDocument();
 
     const card = within(topSellerCard());
-    expect(await card.findByText('Doro Wat')).toBeInTheDocument();
-    expect(card.getByText(/7 sold/)).toBeInTheDocument();
+    expect(card.getByText(/25 sold/)).toBeInTheDocument();
+  });
+
+  it('walks the shared cancel-reason wording the finance report reads back', () => {
+    // A reason stored as its untranslated key must resolve to words; the
+    // finance page renders `cashier.cancelModal.reasonDuplicate`.
+    expect(i18next.t('cashier.cancelModal.reasonDuplicate', { ns: 'common' })).toBe(
+      'Duplicate order',
+    );
   });
 
   it('shows catalogue names in the active language, not always Amharic', async () => {
