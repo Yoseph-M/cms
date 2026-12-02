@@ -250,7 +250,7 @@ export const Header: React.FC = () => {
           <div className="relative" ref={menuRef}>
             <button
               onClick={() => setMenuOpen((o) => !o)}
-              className="flex items-center gap-2.5 rounded-full bg-transparent py-1 pl-1 pr-2.5 transition-colors hover:bg-secondary/60 focus:outline-none focus-visible:ring-0"
+              className="flex items-center gap-2.5 rounded-full bg-transparent py-1 pl-1 pr-2.5 transition-colors hover:bg-secondary/60"
               aria-label={t('header.openProfileMenu')}
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/15 text-xs font-bold text-primary">
