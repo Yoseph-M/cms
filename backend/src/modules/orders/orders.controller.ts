@@ -3,15 +3,10 @@ import { AuthenticatedRequest } from '../../middleware/auth.middleware';
 import { prisma } from '../../services/prisma.service';
 import { emitToLiveOrders } from '../../services/socket.service';
 import {
-  buildEscPosKitchenTicket,
   enqueueKitchenPrintJob,
-  getPrinterRegistry,
   notifyKitchenPrintFailure,
-  repeatEscPosCopies,
-  resolveKitchenPrinter,
 } from '../../services/printer.service';
-import { getReceiptSettings } from '../../services/receipt-settings.service';
-import { OrderStatus, PaymentMethod, Role, PrintTransport, PrintJobStatus } from '@prisma/client';
+import { OrderStatus, PaymentMethod, Role } from '@prisma/client';
 import { executeInTransaction, executeInCriticalTransaction } from '../../utils/transaction';
 import { restoreCancelledOrderStock } from '../../services/inventory.service';
 import { canTransition } from '../../utils/orderStateMachine';
@@ -172,14 +167,6 @@ export async function createOrder(req: AuthenticatedRequest, res: Response) {
 
   // Enqueue kitchen print job OUTSIDE the transaction to avoid timeout
   let printWarning: string | null = null;
-  let printSlip: {
-    transport: PrintTransport;
-    printerMacAddress: string | null;
-    printerVendorId: string | null;
-    printerProductId: string | null;
-    payloadBase64: string;
-    printJobId: string;
-  } | null = null;
   try {
     const printOrder = {
       id: order.id,
@@ -189,43 +176,11 @@ export async function createOrder(req: AuthenticatedRequest, res: Response) {
       createdAt: order.createdAt,
       items: order.items as any,
     };
-    const kitchenPrinter = resolveKitchenPrinter(await getPrinterRegistry());
-
-    if (kitchenPrinter?.transport === PrintTransport.USB || kitchenPrinter?.transport === PrintTransport.BLUETOOTH) {
-      // Local printers need the order-submit click's browser gesture. Return the
-      // encoded ticket for the cashier terminal to print immediately.
-      const settings = await getReceiptSettings();
-      const payloadBase64 = repeatEscPosCopies(
-        buildEscPosKitchenTicket(printOrder, settings.kitchenTicket),
-        settings.kitchenTicket.copies,
-      ).toString('base64');
-      const printJob = await prisma.printJob.create({
-        data: {
-          orderId: order.id,
-          station: kitchenPrinter.station,
-          transport: kitchenPrinter.transport,
-          printerMacAddress: kitchenPrinter.macAddress,
-          printerVendorId: kitchenPrinter.vendorId,
-          printerProductId: kitchenPrinter.productId,
-          payloadBase64,
-          status: PrintJobStatus.PRINTING,
-        },
-      });
-      printSlip = {
-        transport: kitchenPrinter.transport,
-        printerMacAddress: kitchenPrinter.macAddress,
-        printerVendorId: kitchenPrinter.vendorId,
-        printerProductId: kitchenPrinter.productId,
-        payloadBase64,
-        printJobId: printJob.id,
-      };
+    const printJob = await enqueueKitchenPrintJob(prisma, printOrder);
+    if (printJob) {
+      createdPrintJobId = printJob.id;
     } else {
-      const printJob = await enqueueKitchenPrintJob(prisma, printOrder);
-      if (printJob) {
-        createdPrintJobId = printJob.id;
-      } else {
-        printWarning = 'No kitchen printer has been set up yet.';
-      }
+      printWarning = 'No kitchen printer has been set up yet.';
     }
   } catch (printErr) {
     // Print failure should never block order creation — but it must never be
@@ -249,7 +204,6 @@ export async function createOrder(req: AuthenticatedRequest, res: Response) {
     order,
     printQueued: Boolean(createdPrintJobId),
     printWarning,
-    printSlip,
   });
 }
 
