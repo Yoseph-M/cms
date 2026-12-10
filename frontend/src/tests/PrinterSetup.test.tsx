@@ -133,6 +133,11 @@ describe('printer setup', () => {
 
     // The slide-over's own submit button, not the page header one.
     const sheet = within(screen.getByRole('dialog'));
+    // The print agent prints to an operating-system queue, so scanning alone
+    // is not enough — the operator names the queue installed on that computer.
+    fireEvent.change(sheet.getByLabelText('Printer name on the print-agent computer'), {
+      target: { value: 'EPSON TM-T20III' },
+    });
     fireEvent.click(sheet.getByRole('button', { name: /^Add Printer$/ }));
 
     await waitFor(() => expect(axiosClient.post).toHaveBeenCalled());
@@ -141,7 +146,12 @@ describe('printer setup', () => {
     expect(body.stations).toHaveLength(3);
     // Order is what decides the ticket printer, so nothing sends a station.
     expect(body.stations.every((s: Record<string, unknown>) => !('station' in s))).toBe(true);
-    expect(body.stations[2]).toMatchObject({ transport: 'USB', vendorId: '04b8', productId: '0e15' });
+    expect(body.stations[2]).toMatchObject({
+      transport: 'USB',
+      deviceName: 'EPSON TM-T20III',
+      vendorId: '04b8',
+      productId: '0e15',
+    });
     expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Printer added' }));
   });
 
@@ -167,7 +177,7 @@ describe('printer setup', () => {
     expect(document.getElementById('pr-ip')).toBeNull();
   });
 
-  it('shows the Bluetooth printer name and never its device id', async () => {
+  it('never shows the Bluetooth device id and saves the queue name instead', async () => {
     const requestDevice = vi.fn().mockResolvedValue({ id: 'aB3+/xYzQ0AbCdEfGhIj', name: 'XP-58' });
     stubBluetooth({ requestDevice });
     await openScanPanel();
@@ -176,17 +186,19 @@ describe('printer setup', () => {
     await waitFor(() => expect(requestDevice).toHaveBeenCalled());
 
     const sheet = within(screen.getByRole('dialog'));
-    expect(await sheet.findByText('XP-58')).toBeInTheDocument();
-    // The browser id is what printing looks the device up by, but it is never
-    // displayed: it means nothing outside this browser.
+    // The browser id identifies the device to this tab only, so it is never
+    // displayed, and the agent's queue name is what actually gets printed to.
     expect(sheet.queryByText(/aB3\+\/xYzQ0AbCdEfGhIj/)).not.toBeInTheDocument();
     expect(sheet.queryByText(/MAC/i)).not.toBeInTheDocument();
     expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Bluetooth printer found' }));
 
+    fireEvent.change(sheet.getByLabelText('Printer name on the print-agent computer'), {
+      target: { value: 'EPSON TM-T20III' },
+    });
     fireEvent.click(sheet.getByRole('button', { name: 'Add Printer' }));
     await waitFor(() => expect(axiosClient.post).toHaveBeenCalledWith('/settings/printers', {
       stations: expect.arrayContaining([expect.objectContaining({
-        deviceName: 'XP-58',
+        deviceName: 'EPSON TM-T20III',
         macAddress: 'aB3+/xYzQ0AbCdEfGhIj',
       })]),
     }));
