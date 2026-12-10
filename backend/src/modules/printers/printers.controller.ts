@@ -8,6 +8,8 @@ import {
 } from '../../services/printer.service';
 import { getReceiptSettings } from '../../services/receipt-settings.service';
 import { prisma } from '../../services/prisma.service';
+import { PrintJobStatus } from '@prisma/client';
+import { emitToLiveOrders } from '../../services/socket.service';
 
 import { recordAudit } from '../../services/audit.service';
 import { logger } from '../../utils/logger';
@@ -81,9 +83,9 @@ export async function updatePrinters(req: AuthenticatedRequest, res: Response) {
   // Validate station data
   for (const s of normalized) {
     if (s.transport === 'BLUETOOTH') {
-      if (!isUsableBluetoothIdentifier(s.macAddress)) {
+      if (!s.deviceName?.trim()) {
         return res.status(400).json({
-          error: 'BLUETOOTH transport requires the printer id from a scan, or its MAC address',
+          error: 'Bluetooth transport requires the printer queue name from the print-agent computer.',
         });
       }
     }
@@ -96,8 +98,8 @@ export async function updatePrinters(req: AuthenticatedRequest, res: Response) {
     }
 
     if (s.transport === 'USB') {
-      if (!s.vendorId || typeof s.vendorId !== 'string' || !s.productId || typeof s.productId !== 'string') {
-        return res.status(400).json({ error: 'USB transport requires valid Vendor ID and Product ID' });
+      if (!s.deviceName?.trim()) {
+        return res.status(400).json({ error: 'USB transport requires the printer queue name from the print-agent computer.' });
       }
     } else if (s.transport === 'NETWORK') {
       if (!s.ip || typeof s.ip !== 'string') {
@@ -265,18 +267,19 @@ export async function testPrint(req: AuthenticatedRequest, res: Response) {
   }
 
   if (printer.transport === 'BLUETOOTH' || printer.transport === 'USB') {
-    // USB and Bluetooth printers belong to THIS browser: only the tab that has
-    // the device paired can reach it, and pairing needs the user gesture behind
-    // the button that is being clicked right now. Queueing the job instead meant
-    // the click reported success while nothing came out of the printer, so hand
-    // the terminal the encoded slip and let it print (see printTestSlip).
-    return res.json({
-      transport: printer.transport,
-      printerMacAddress: printer.macAddress,
-      printerVendorId: printer.vendorId,
-      printerProductId: printer.productId,
-      payloadBase64: buffer.toString('base64'),
+    const job = await prisma.printJob.create({
+      data: {
+        station: printer.station,
+        transport: printer.transport,
+        printerMacAddress: printer.macAddress,
+        printerVendorId: printer.vendorId,
+        printerProductId: printer.productId,
+        payloadBase64: buffer.toString('base64'),
+        status: PrintJobStatus.QUEUED,
+      },
     });
+    emitToLiveOrders('printJob:queued', { printJobId: job.id, station: printer.station });
+    return res.json({ message: 'Test ticket queued for the local print agent.', printJobId: job.id });
   }
 
   return res.status(400).json({ error: 'Unsupported transport.' });
