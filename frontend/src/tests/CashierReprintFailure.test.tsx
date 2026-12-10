@@ -152,30 +152,18 @@ beforeEach(() => {
 });
 
 describe('cashier reprint failures', () => {
-  it('prints a local USB reprint from the Tickets button click', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const slip = {
-      transport: 'USB',
-      printerMacAddress: null,
-      printerVendorId: '04b8',
-      printerProductId: '0e15',
-      payloadBase64: btoa('TABLE 3'),
-      printJobId: 'job-2',
-    };
-    (axiosClient.post as any).mockResolvedValueOnce({ data: slip });
-
+  it('queues a USB reprint for the local print agent', async () => {
     renderPage();
     expect(await screen.findByText('Table 3')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Reprint kitchen ticket'));
 
-    await waitFor(() => expect(prepareKitchenTicketPrinter).toHaveBeenCalledWith({
-      transport: 'USB',
-      printerMacAddress: null,
-      printerVendorId: '04b8',
-      printerProductId: '0e15',
-    }, { allowDevicePicker: false }));
-    expect(printKitchenTicket).toHaveBeenCalledWith(expect.objectContaining(slip), 'job-2');
-    expect(axiosClient.post).toHaveBeenCalledWith('/print-jobs/reprint/o1', {});
+    await waitFor(() =>
+      expect(axiosClient.post).toHaveBeenCalledWith('/print-jobs/reprint/o1', {}),
+    );
+    // The print agent owns the terminal's USB/Bluetooth device now; the browser
+    // must not open a WebUSB device picker from the reprint click.
+    expect(prepareKitchenTicketPrinter).not.toHaveBeenCalled();
+    expect(printKitchenTicket).not.toHaveBeenCalled();
   });
 
   it('tells the cashier when a reprint fails again and keeps it on screen', async () => {
