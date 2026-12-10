@@ -4,9 +4,9 @@
  * Kept out of the page component so the URL → tab mapping (including the
  * retired `logins` tab) can be tested without mounting every admin screen.
  */
-export type TabId = 'staff' | 'audit' | 'printers' | 'backup';
+export type TabId = 'staff' | 'audit' | 'printers' | 'agents' | 'backup';
 
-export const TAB_IDS: readonly TabId[] = ['staff', 'audit', 'printers', 'backup'] as const;
+export const TAB_IDS: readonly TabId[] = ['staff', 'audit', 'printers', 'agents', 'backup'] as const;
 
 /**
  * Login history used to be its own tab; its rows now appear inside Audit logs.
