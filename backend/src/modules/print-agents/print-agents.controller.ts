@@ -4,6 +4,7 @@ import { prisma } from '../../services/prisma.service';
 import crypto from 'crypto';
 import { recordAudit } from '../../services/audit.service';
 import { logger } from '../../utils/logger';
+import { Prisma } from '@prisma/client';
 
 export async function listAgents(req: AuthenticatedRequest, res: Response) {
   const agents = await prisma.printAgent.findMany({
@@ -21,6 +22,38 @@ export async function listAgents(req: AuthenticatedRequest, res: Response) {
     },
   });
   return res.status(200).json(agents);
+}
+
+/** Return recently reported local printer queues for printer setup. */
+export async function listAgentPrinterQueues(req: AuthenticatedRequest, res: Response) {
+  const agents = await prisma.printAgent.findMany({
+    where: { isRevoked: false, lastHeartbeat: { gte: new Date(Date.now() - 2 * 60 * 1000) } },
+    orderBy: { name: 'asc' },
+    select: {
+      id: true,
+      name: true,
+      station: true,
+      lastHeartbeat: true,
+      discoveredPrinters: true,
+    },
+  });
+
+  return res.status(200).json(agents.map((agent) => ({
+    id: agent.id,
+    name: agent.name,
+    station: agent.station,
+    lastHeartbeat: agent.lastHeartbeat,
+    printers: Array.isArray(agent.discoveredPrinters)
+      ? agent.discoveredPrinters.filter((printer): printer is Prisma.JsonObject =>
+          Boolean(printer && typeof printer === 'object' && !Array.isArray(printer)
+            && typeof printer.name === 'string' && printer.name.trim()),
+        ).map((printer) => ({
+          name: String(printer.name).trim(),
+          isDefault: printer.isDefault === true,
+          status: typeof printer.status === 'string' ? printer.status : undefined,
+        }))
+      : [],
+  })));
 }
 
 export async function registerAgent(req: AuthenticatedRequest, res: Response) {
@@ -147,7 +180,7 @@ export async function revokeAgent(req: AuthenticatedRequest, res: Response) {
 // Explicit heartbeat endpoint for agent status updates
 export async function heartbeat(req: AuthenticatedRequest, res: Response) {
   const printAgentId = (req as any).agentId;
-  const { version, printerStatus } = req.body;
+  const { version } = req.body;
 
   if (!printAgentId) {
     return res.status(401).json({ error: 'Agent authentication required' });
@@ -164,11 +197,24 @@ export async function heartbeat(req: AuthenticatedRequest, res: Response) {
   }
 
   // Update heartbeat and version
+  const discoveredPrinters = Array.isArray(req.body?.printers)
+    ? req.body.printers
+        .filter((printer: any) => printer && typeof printer.name === 'string' && printer.name.trim())
+        .slice(0, 50)
+        .map((printer: any) => ({
+          name: String(printer.name).trim().slice(0, 200),
+          description: typeof printer.description === 'string' ? printer.description.trim().slice(0, 200) : undefined,
+          status: typeof printer.status === 'string' ? printer.status.trim().slice(0, 100) : undefined,
+          isDefault: printer.isDefault === true,
+        }))
+    : undefined;
+
   await prisma.printAgent.update({
     where: { id: printAgentId },
     data: {
       lastHeartbeat: new Date(),
       version: version || agent.version,
+      ...(discoveredPrinters ? { discoveredPrinters: discoveredPrinters as Prisma.InputJsonValue } : {}),
     },
   });
 
@@ -176,7 +222,8 @@ export async function heartbeat(req: AuthenticatedRequest, res: Response) {
     agentId: agent.id, 
     agentName: agent.name, 
     station: agent.station,
-    version: version || agent.version 
+    version: version || agent.version,
+    printerCount: discoveredPrinters?.length,
   }, 'Agent heartbeat received');
 
   return res.status(200).json({
