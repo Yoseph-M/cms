@@ -2,7 +2,7 @@ export interface PrintJob {
   id: string;
   orderId: string | null;
   station: string;
-  transport: 'TCP' | 'WINDOWS';
+  transport: 'USB' | 'BLUETOOTH' | 'NETWORK';
   status: 'QUEUED' | 'PRINTING' | 'PRINTED' | 'FAILED' | 'CANCELLED';
   attempts: number;
   maxAttempts: number;
@@ -17,7 +17,7 @@ export interface PrintJob {
   updatedAt: string;
 }
 
-export interface WindowsPrinter {
+export interface LocalPrinter {
   name: string;
   description?: string;
   status?: string;
