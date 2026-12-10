@@ -2,13 +2,13 @@ import { config } from './config';
 import { logger } from './logger';
 import { CMSApiClient } from './api-client';
 import { processPendingJobs } from './job-processor';
-import { discoverWindowsPrinters } from './printer-discovery';
+import { discoverLocalPrinters } from './printer-discovery';
 
 /**
- * CMS Windows Print Agent
+ * CMS Local Print Agent
  * 
- * This agent runs on Windows POS computers and handles kitchen ticket printing
- * through the Windows print spooler, preserving ESC/POS commands for thermal printers.
+ * This agent runs on the POS computer and submits raw kitchen tickets through
+ * the local Windows spooler or macOS/Linux CUPS queue.
  */
 class PrintAgent {
   private apiClient: CMSApiClient;
@@ -17,6 +17,7 @@ class PrintAgent {
   private isShuttingDown = false;
   private reconnectAttempts = 0;
   private currentReconnectDelay = config.reconnectDelayMs;
+  private discoveredPrinters = discoverLocalPrinters();
 
   constructor() {
     this.apiClient = new CMSApiClient();
@@ -34,11 +35,11 @@ class PrintAgent {
     }, 'Starting CMS Print Agent');
 
     // Discover printers
-    const printers = discoverWindowsPrinters();
+    const printers = this.discoveredPrinters = discoverLocalPrinters();
     logger.info({ 
       count: printers.length, 
       printers: printers.map(p => p.name) 
-    }, 'Windows printers discovered');
+    }, 'Local printers discovered');
 
     if (printers.length === 0) {
       logger.warn('No printers found on this Windows computer. Install printer drivers first.');
@@ -84,7 +85,8 @@ class PrintAgent {
    */
   private async sendHeartbeat(): Promise<void> {
     try {
-      await this.apiClient.sendHeartbeat(config.version);
+      this.discoveredPrinters = discoverLocalPrinters();
+      await this.apiClient.sendHeartbeat(config.version, this.discoveredPrinters);
     } catch (err: any) {
       logger.error({ err: err.message }, 'Heartbeat failed');
     }
