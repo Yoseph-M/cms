@@ -20,14 +20,6 @@ export async function processPrintJob(
     maxAttempts 
   }, 'Processing print job');
 
-  // Validate printer name
-  if (!printerName) {
-    const error = 'No printer name configured for this station';
-    logger.error({ jobId: id, station }, error);
-    await apiClient.ackJob(id, 'FAILED', error);
-    return;
-  }
-
   // Decode the ESC/POS payload
   let rawData: Buffer;
   try {
@@ -50,7 +42,14 @@ export async function processPrintJob(
       return;
     }
 
-    // Print to Windows spooler
+    if (!printerName) {
+      const error = 'No printer name configured for this station';
+      logger.error({ jobId: id, station }, error);
+      await apiClient.ackJob(id, 'FAILED', error);
+      return;
+    }
+
+    // Submit to the operating system's local printer queue.
     const result = await printToWindowsPrinter(printerName, rawData);
 
     if (result.success) {
