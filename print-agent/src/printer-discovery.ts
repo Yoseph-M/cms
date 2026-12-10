@@ -1,41 +1,57 @@
 import { logger } from './logger';
-import { WindowsPrinter } from './types';
+import { LocalPrinter } from './types';
+import { execFileSync } from 'child_process';
 
-// Dynamic import of printer module (only available on Windows)
+// Windows uses the native spooler binding. macOS/Linux use CUPS commands.
 let printerModule: any = null;
 
-try {
-  // The 'printer' npm package uses native bindings and only works on Windows
-  printerModule = require('printer');
-  logger.info('Windows printer module loaded successfully');
-} catch (err) {
-  logger.warn('Printer module not available - this agent must run on Windows');
+if (process.platform === 'win32') {
+  try {
+    printerModule = require('printer');
+    logger.info('Windows printer module loaded successfully');
+  } catch (err) {
+    logger.warn({ err }, 'Windows printer module is unavailable');
+  }
 }
 
 /**
- * Discover all printers installed on Windows
+ * Discover printers installed in the local operating system's print queue.
  */
-export function discoverWindowsPrinters(): WindowsPrinter[] {
-  if (!printerModule) {
-    logger.error('Printer module not loaded - cannot discover printers');
-    return [];
-  }
-
+export function discoverLocalPrinters(): LocalPrinter[] {
   try {
-    const printers = printerModule.getPrinters();
-    
-    const mapped: WindowsPrinter[] = printers.map((p: any) => ({
-      name: p.name,
-      description: p.description || p.name,
-      status: p.status || 'UNKNOWN',
-      isDefault: p.isDefault || false,
-      deviceId: p.deviceID || p.name,
-    }));
+    if (process.platform === 'win32') {
+      if (!printerModule) return [];
+      const printers = printerModule.getPrinters();
+      const mapped: LocalPrinter[] = printers.map((p: any) => ({
+        name: p.name,
+        description: p.description || p.name,
+        status: p.status || 'UNKNOWN',
+        isDefault: p.isDefault || false,
+        deviceId: p.deviceID || p.name,
+      }));
+      logger.info({ count: mapped.length }, 'Discovered Windows printers');
+      return mapped;
+    }
 
-    logger.info({ count: mapped.length }, 'Discovered Windows printers');
+    const output = execFileSync('lpstat', ['-p', '-d'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const defaultMatch = output.match(/system default destination:\s*(.+)/i);
+    const defaultName = defaultMatch?.[1]?.trim();
+    const mapped = output.split(/\r?\n/).flatMap((line) => {
+      const match = line.match(/^printer\s+(.+?)\s+is\s+(.+?)(?:\.|$)/i);
+      if (!match) return [];
+      return [{
+        name: match[1].trim(),
+        description: match[1].trim(),
+        status: match[2].trim(),
+        isDefault: match[1].trim() === defaultName,
+        deviceId: match[1].trim(),
+      }];
+    });
+
+    logger.info({ count: mapped.length }, 'Discovered CUPS printers');
     return mapped;
   } catch (err) {
-    logger.error({ err }, 'Failed to discover Windows printers');
+      logger.error({ err }, 'Failed to discover local printers');
     return [];
   }
 }
@@ -43,12 +59,12 @@ export function discoverWindowsPrinters(): WindowsPrinter[] {
 /**
  * Get a specific printer by name
  */
-export function getPrinterByName(printerName: string): WindowsPrinter | null {
-  const printers = discoverWindowsPrinters();
+export function getPrinterByName(printerName: string): LocalPrinter | null {
+  const printers = discoverLocalPrinters();
   const found = printers.find(p => p.name === printerName);
   
   if (!found) {
-    logger.warn({ printerName }, 'Printer not found in Windows');
+    logger.warn({ printerName }, 'Printer not found in local printer queues');
   }
   
   return found || null;
