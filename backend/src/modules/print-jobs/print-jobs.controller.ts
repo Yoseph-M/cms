@@ -6,6 +6,7 @@ import { emitToLiveOrders } from '../../services/socket.service';
 import { notifyKitchenPrintFailure, printFailureSentence } from '../../services/printer.service';
 import { recordAudit } from '../../services/audit.service';
 import { logger } from '../../utils/logger';
+import { getPrinterRegistry } from '../../services/printer.service';
 
 // Claim a print job (Agent -> Backend)
 export async function claimPrintJob(req: AuthenticatedRequest, res: Response) {
@@ -198,10 +199,7 @@ export async function getPendingJobs(req: AuthenticatedRequest, res: Response) {
     return res.status(401).json({ error: 'Agent has been revoked' });
   }
 
-  // SECURITY: Agent can ONLY access jobs for its assigned station
-  // Do NOT trust query parameters - use agent's station assignment.
-  // Only hardware transports are claimable: network (Wi-Fi/Ethernet) tickets are
-  // written straight from the backend by the print dispatch service.
+  // SECURITY: Agent can ONLY access jobs for its assigned station.
   const jobs = await prisma.printJob.findMany({
     where: {
       status: PrintJobStatus.QUEUED,
@@ -219,7 +217,13 @@ export async function getPendingJobs(req: AuthenticatedRequest, res: Response) {
     jobCount: jobs.length 
   }, 'Agent fetched pending jobs');
 
-  return res.status(200).json(jobs);
+  const printer = (await getPrinterRegistry()).find((item) => item.station === agent.station);
+  return res.status(200).json(jobs.map((job) => ({
+    ...job,
+    printerName: printer?.deviceName ?? null,
+    printerIp: printer?.ip ?? null,
+    printerPort: printer?.port ?? null,
+  })));
 }
 
 // Fetch pending jobs for frontend clients (WebUSB/WebBluetooth)
@@ -402,9 +406,7 @@ export async function reprintOrder(req: AuthenticatedRequest, res: Response) {
 
   const payloadBase64 = repeatEscPosCopies(ticketBuffer, settings.kitchenTicket.copies).toString('base64');
 
-  // USB and Bluetooth devices are attached to the cashier's browser. Reprints
-  // must be sent from the button click so the browser can use its user gesture
-  // to access the device (including asking for permission when needed).
+  // USB and Bluetooth jobs are handled by the station's local print agent.
   if (kitchenPrinter.transport === 'USB' || kitchenPrinter.transport === 'BLUETOOTH') {
     const localJob = await prisma.printJob.create({
       data: {
@@ -415,7 +417,7 @@ export async function reprintOrder(req: AuthenticatedRequest, res: Response) {
         printerVendorId: kitchenPrinter.vendorId,
         printerProductId: kitchenPrinter.productId,
         payloadBase64,
-        status: PrintJobStatus.PRINTING,
+        status: PrintJobStatus.QUEUED,
       },
     });
     await recordAudit({
@@ -426,14 +428,8 @@ export async function reprintOrder(req: AuthenticatedRequest, res: Response) {
       details: { printJobId: localJob.id, station: kitchenPrinter.station, transport: kitchenPrinter.transport },
     });
 
-    return res.status(200).json({
-      transport: kitchenPrinter.transport,
-      printerMacAddress: kitchenPrinter.macAddress,
-      printerVendorId: kitchenPrinter.vendorId,
-      printerProductId: kitchenPrinter.productId,
-      payloadBase64,
-      printJobId: localJob.id,
-    });
+    emitToLiveOrders('printJob:queued', { printJobId: localJob.id, station: kitchenPrinter.station });
+    return res.status(200).json({ printJobId: localJob.id, printQueued: true });
   }
 
   // Create new print job
