@@ -1,6 +1,6 @@
 # CMS Print Agent - Installation Guide
 
-**Step-by-step guide for installing the Windows Print Agent on POS computers**
+**Step-by-step guide for installing the local print agent on POS computers**
 
 ---
 
@@ -172,8 +172,8 @@ npm start
 3. Click **Add Printer** or edit existing **Kitchen** printer
 4. Configure:
    - **Station:** Kitchen
-   - **Transport Type:** Windows Print Agent
-   - **Printer Name:** Enter exact name from Windows (e.g., `EPSON TM-T20III`)
+   - **Transport Type:** USB or Bluetooth
+   - **Printer Name:** Enter the exact operating-system queue name on the agent computer (e.g., `EPSON TM-T20III`)
 5. Click **Save**
 6. Click **Test Print** to verify
 7. ✅ Check that test ticket prints
