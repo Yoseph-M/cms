@@ -1,7 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { config } from './config';
 import { logger } from './logger';
-import { PrintJob } from './types';
+import { LocalPrinter, PrintJob } from './types';
 
 /**
  * API client for communicating with the CMS backend
@@ -99,11 +99,11 @@ export class CMSApiClient {
   /**
    * Send heartbeat to backend with version information
    */
-  async sendHeartbeat(version: string): Promise<boolean> {
+  async sendHeartbeat(version: string, printers: LocalPrinter[]): Promise<boolean> {
     try {
       await this.client.post('/print-agents/heartbeat', {
         version,
-        printerStatus: 'online', // Could be enhanced to check actual printer status
+        printers: printers.map(({ name, description, status, isDefault }) => ({ name, description, status, isDefault })),
       });
       logger.debug('Heartbeat sent successfully');
       return true;
