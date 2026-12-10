@@ -6,6 +6,7 @@ import { useToastStore } from '../../store/toastStore';
 import { useSocketStore } from '../../store/socketStore';
 import { Card, CardContent } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { Input } from '../../components/ui/Input';
 import { DropdownSelect } from '../../components/ui/DropdownSelect';
 import { Badge } from '../../components/ui/Badge';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -37,6 +38,13 @@ interface PrinterStation {
 
 interface PrinterStatus {
   [key: string]: 'online' | 'offline' | 'unknown';
+}
+
+interface AgentPrinterQueue {
+  name: string;
+  agentName: string;
+  station: string;
+  isDefault: boolean;
 }
 
 const DEFAULT_NETWORK_PORT = 9100;
@@ -161,6 +169,7 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
   const [editingPrinter, setEditingPrinter] = useState<PrinterStation | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [isSaving, setIsSaving] = useState(false);
+  const [agentPrinterQueues, setAgentPrinterQueues] = useState<AgentPrinterQueue[]>([]);
 
   const [testingId, setTestingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PrinterStation | null>(null);
@@ -169,6 +178,57 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
   const [scanning, setScanning] = useState(false);
   const [scannedName, setScannedName] = useState<string | null>(null);
   const [browserDeviceNames, setBrowserDeviceNames] = useState<Record<string, string>>({});
+
+  // Agent queues are reported by the print-agent running beside the printer.
+  // Refresh only while setup is open, so newly paired/installed queues appear
+  // without reloading the page.
+  useEffect(() => {
+    if (!slideOverOpen || form.transport === 'NETWORK') return;
+    let cancelled = false;
+    const loadAgentQueues = async () => {
+      try {
+        const response = await axiosClient.get('/print-agents/queues');
+        const queues = (Array.isArray(response.data) ? response.data : [])
+          .flatMap((agent: any) => Array.isArray(agent.printers)
+            ? agent.printers.map((printer: any) => ({
+                name: String(printer.name || '').trim(),
+                agentName: String(agent.name || ''),
+                station: String(agent.station || ''),
+                isDefault: printer.isDefault === true,
+              }))
+            : [])
+          .filter((queue: AgentPrinterQueue) => queue.name)
+          .filter((queue: AgentPrinterQueue, index: number, all: AgentPrinterQueue[]) =>
+            all.findIndex((candidate) => candidate.name === queue.name) === index,
+          );
+        if (!cancelled) setAgentPrinterQueues(queues);
+      } catch {
+        if (!cancelled) setAgentPrinterQueues([]);
+      }
+    };
+    void loadAgentQueues();
+    const timer = window.setInterval(() => { void loadAgentQueues(); }, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [slideOverOpen, form.transport]);
+
+  // One reported queue is an unambiguous choice, so fill it in automatically.
+  // Multiple queues stay operator-selectable, and existing edits are preserved.
+  useEffect(() => {
+    if (
+      slideOverOpen
+      && !editingPrinter
+      && form.transport !== 'NETWORK'
+      && !form.deviceName.trim()
+      && agentPrinterQueues.length === 1
+    ) {
+      setForm((current) => current.deviceName.trim()
+        ? current
+        : { ...current, deviceName: agentPrinterQueues[0].name });
+    }
+  }, [slideOverOpen, editingPrinter, form.transport, form.deviceName, agentPrinterQueues]);
 
   const invalidatePrinters = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['printers'] });
@@ -343,7 +403,7 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
           return;
         }
         const deviceName = String(device.name || '');
-        setForm((f) => ({ ...f, macAddress: deviceId, deviceName }));
+        setForm((f) => ({ ...f, macAddress: deviceId }));
         setScannedName(deviceName || t('printers.unnamedBluetoothPrinter'));
         addToast({
           type: 'success',
@@ -365,7 +425,7 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
         const vendorId = Number(device.vendorId).toString(16).padStart(4, '0');
         const productId = Number(device.productId).toString(16).padStart(4, '0');
         const deviceName = String(device.productName || '');
-        setForm((f) => ({ ...f, vendorId, productId, deviceName }));
+        setForm((f) => ({ ...f, vendorId, productId }));
         setScannedName(deviceName || `USB ${vendorId}:${productId}`);
         addToast({
           type: 'success',
@@ -385,20 +445,20 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
 
   const transportReady =
     form.transport === 'BLUETOOTH'
-      ? Boolean(form.macAddress.trim())
+      ? Boolean(form.deviceName.trim())
       : form.transport === 'USB'
-        ? Boolean(form.vendorId.trim() && form.productId.trim())
+        ? Boolean(form.deviceName.trim())
         : Boolean(form.ip.trim());
 
   const handleSave = async () => {
     if (!transportReady) {
       addToast({
         type: 'error',
-        title: form.transport === 'NETWORK' ? t('printers.enterAddress') : t('printers.scanFirst'),
+        title: form.transport === 'NETWORK' ? t('printers.enterAddress') : t('printers.agentQueueName'),
         message:
           form.transport === 'NETWORK'
             ? t('printers.enterAddressMsg')
-            : t('printers.scanFirstMsg', { kind: form.transport === 'BLUETOOTH' ? t('printers.bluetoothWord') : 'USB' }),
+            : t('printers.agentQueueNameHelp'),
       });
       return;
     }
@@ -721,21 +781,53 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
                     {form.transport === 'NETWORK' ? t('printers.networkPrinter') : form.transport === 'BLUETOOTH' ? t('printers.bluetoothPrinter') : t('printers.usbPrinter')}
                   </div>
 
+                  {form.transport !== 'NETWORK' && (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium text-muted-foreground" htmlFor="printer-device-name">
+                        {t('printers.agentQueueName')}
+                      </label>
+                      {agentPrinterQueues.length > 0 && (
+                        <select
+                          aria-label={t('printers.discoveredQueueLabel')}
+                          value={agentPrinterQueues.some((queue) => queue.name === form.deviceName) ? form.deviceName : ''}
+                          onChange={(event) => {
+                            if (event.target.value) {
+                              setForm((current) => ({ ...current, deviceName: event.target.value }));
+                            }
+                          }}
+                          className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                        >
+                          <option value="">{t('printers.discoveredQueuePlaceholder')}</option>
+                          {agentPrinterQueues.map((queue) => (
+                            <option key={queue.name} value={queue.name}>
+                              {queue.name}{queue.isDefault ? ` · ${t('printers.defaultQueue')}` : ''} — {queue.agentName}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <Input
+                        id="printer-device-name"
+                        value={form.deviceName}
+                        onChange={(event) => setForm((current) => ({ ...current, deviceName: event.target.value }))}
+                        placeholder={t('printers.agentQueueNamePlaceholder')}
+                      />
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        {agentPrinterQueues.length > 0 ? t('printers.discoveredQueueHelp') : t('printers.agentQueueNameHelp')}
+                      </p>
+                    </div>
+                  )}
+
                   {transportReady ? (
                     <div className="flex items-start gap-2 rounded-lg border border-[hsl(var(--success))]/30 bg-[hsl(var(--success))]/10 p-3">
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--success))]" />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-foreground">
-                          {form.transport === 'BLUETOOTH'
-                            ? getPrinterName(scannedName || form.deviceName) || t('printers.unnamedBluetoothPrinter')
-                            : scannedName ?? t('printers.networkPrinter')}
+                          {form.transport === 'NETWORK'
+                            ? scannedName ?? t('printers.networkPrinter')
+                            : form.deviceName.trim()}
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
-                          {form.transport === 'USB'
-                            ? `USB ${form.vendorId}:${form.productId}`
-                            : form.transport === 'NETWORK'
-                              ? `IP ${form.ip}:${form.port}`
-                              : t('printers.transportBluetooth')}
+                          {form.transport === 'NETWORK' ? `IP ${form.ip}:${form.port}` : t('printers.agentQueueName')}
                         </p>
                       </div>
                     </div>
