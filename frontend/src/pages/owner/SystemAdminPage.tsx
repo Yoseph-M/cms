@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { DatabaseBackup, FileText, Printer, Users, XCircle } from 'lucide-react';
+import { DatabaseBackup, FileText, Printer, Server, Users, XCircle } from 'lucide-react';
 import { OwnerStaff } from './OwnerStaff';
 import { OwnerAuditLogs } from './OwnerAuditLogs';
 import { OwnerPrinters } from './OwnerPrinters';
+import { OwnerPrintAgents } from './OwnerPrintAgents';
 import { OwnerBackup } from './OwnerBackup';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useHeaderStore } from '../../store/headerStore';
@@ -46,6 +47,7 @@ export const SystemAdminPage: React.FC = () => {
     { id: 'staff' as const, label: 'Staff', description: 'Roles & access', icon: Users },
     { id: 'audit' as const, label: 'Audit logs', description: 'Activity & logins', icon: FileText },
     { id: 'printers' as const, label: 'Printing', description: 'Devices & agents', icon: Printer },
+    { id: 'agents' as const, label: 'Print Agents', description: 'Connect printer computers', icon: Server },
     { id: 'backup' as const, label: 'Backup', description: 'Reset & restore', icon: DatabaseBackup },
   ] as const;
 
@@ -87,7 +89,7 @@ export const SystemAdminPage: React.FC = () => {
      */
     <div className="max-w-7xl mx-auto space-y-5 sm:space-y-6 animate-fade-in">
       <section aria-label={t('a11y.administrationSections')} className="rounded-2xl border border-border/50 bg-card p-2 shadow-[0_10px_30px_-20px_rgba(15,23,42,0.22)]">
-        <div role="tablist" aria-label={t('a11y.administrationSections')} className="grid grid-cols-4 max-[767px]:grid-cols-2 gap-1">
+        <div role="tablist" aria-label={t('a11y.administrationSections')} className="grid grid-cols-5 max-[767px]:grid-cols-2 gap-1">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -130,6 +132,7 @@ export const SystemAdminPage: React.FC = () => {
             {activeTab === 'staff' && <OwnerStaff />}
             {activeTab === 'audit' && <OwnerAuditLogs />}
             {activeTab === 'printers' && <OwnerPrinters />}
+            {activeTab === 'agents' && <OwnerPrintAgents />}
             {activeTab === 'backup' && <OwnerBackup />}
           </motion.div>
         </AnimatePresence>
