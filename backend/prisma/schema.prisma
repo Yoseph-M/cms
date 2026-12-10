@@ -737,6 +737,7 @@ model PrintAgent {
   isRevoked       Boolean   @default(false)
   lastHeartbeat   DateTime?
   version         String?
+  discoveredPrinters Json?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
