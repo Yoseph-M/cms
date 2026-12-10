@@ -12,13 +12,6 @@ import { Order, PaymentMethod } from '../../types';
 import { useSystemSettingQuery } from '../../hooks/useCachedQueries';
 import { formatCurrency } from '../../utils/currency';
 import { extractErrorMessage, extractErrorDetails } from '../../utils/errorHandler';
-import {
-  prepareKitchenTicketPrinter,
-  printKitchenTicket,
-  type TestSlip,
-} from '../../hooks/useHardwarePrinter';
-import { describePrinterFailure } from '../../utils/printerErrors';
-import { usePrintersQuery } from '../../hooks/useCachedQueries';
 import { cn } from '../../lib/utils';
 import { LoadingState } from '../../components/common/LoadingState';
 
@@ -236,9 +229,6 @@ export const CashierTicketsPage: React.FC = () => {
   const { addToast } = useToastStore();
   const { user } = useAuthStore();
   const queryClient = useQueryClient();
-  const printersQuery = usePrintersQuery();
-  const printerRegistry = printersQuery.data ?? [];
-  const kitchenPrinter = printerRegistry.find((printer: any) => printer.station === 'kitchen') ?? printerRegistry[0];
   const { t } = useTranslation('cashier');
   const { setPageTitle, setShowDateRange } = useHeaderStore();
 
@@ -609,22 +599,6 @@ export const CashierTicketsPage: React.FC = () => {
         return;
       }
 
-      let receiptPrinterPrepared = false;
-      let receiptPrepareFailure: unknown = null;
-      if (kitchenPrinter?.transport === 'USB' || kitchenPrinter?.transport === 'BLUETOOTH') {
-        try {
-          await prepareKitchenTicketPrinter({
-            transport: kitchenPrinter.transport,
-            printerMacAddress: kitchenPrinter.macAddress ?? null,
-            printerVendorId: kitchenPrinter.vendorId ?? null,
-            printerProductId: kitchenPrinter.productId ?? null,
-          });
-          receiptPrinterPrepared = true;
-        } catch (error) {
-          receiptPrepareFailure = error;
-        }
-      }
-
       const res = await axiosClient.post(
         `/orders/${orderId}/settlements`,
         {
@@ -638,22 +612,7 @@ export const CashierTicketsPage: React.FC = () => {
 
       if (attemptId !== settlementAttemptRef.current) return;
 
-      let receiptWarning: string | null = res.data?.receiptWarning ?? null;
-      const receiptSlip = res.data?.receiptSlip as (Partial<TestSlip> & { payloadBase64: string }) | undefined;
-      if (receiptSlip?.payloadBase64 && (receiptSlip.transport === 'USB' || receiptSlip.transport === 'BLUETOOTH')) {
-        if (receiptPrepareFailure) {
-          receiptWarning = describePrinterFailure(receiptPrepareFailure).message;
-        } else {
-          try {
-            if (!receiptPrinterPrepared) await prepareKitchenTicketPrinter(receiptSlip as TestSlip);
-            await printKitchenTicket(receiptSlip as TestSlip);
-          } catch (error) {
-            receiptWarning = error instanceof Error
-              ? describePrinterFailure(error).message
-              : 'Payment was recorded, but the receipt could not be printed.';
-          }
-        }
-      }
+      const receiptWarning: string | null = res.data?.receiptWarning ?? null;
 
       setOrders((prev) => prev.map((o) => (o.id === orderId ? res.data.order : o)));
       isSettlingRef.current = false; // Clear ref on success
@@ -785,27 +744,8 @@ export const CashierTicketsPage: React.FC = () => {
   /** One-tap kitchen reprint from a ticket card. */
   const handleReprint = async (orderId: string) => {
     try {
-      let printerName = '';
-      if (kitchenPrinter?.transport === 'USB' || kitchenPrinter?.transport === 'BLUETOOTH') {
-        printerName = await prepareKitchenTicketPrinter({
-          transport: kitchenPrinter.transport,
-          printerMacAddress: kitchenPrinter.macAddress ?? null,
-          printerVendorId: kitchenPrinter.vendorId ?? null,
-          printerProductId: kitchenPrinter.productId ?? null,
-        }, { allowDevicePicker: false });
-        if (!window.confirm(t('tickets.confirmPrinter', { printer: printerName }))) return;
-      }
-
-      const response = await axiosClient.post(`/print-jobs/reprint/${orderId}`, {});
-      const slip = response.data as (Partial<TestSlip> & { printJobId?: string }) | undefined;
-      if (slip?.payloadBase64 && (slip.transport === 'USB' || slip.transport === 'BLUETOOTH')) {
-        await printKitchenTicket(slip as TestSlip, slip.printJobId);
-      }
-      // Network printers queue on the server; their outcome arrives later over
-      // the socket and must be attributed to this reprint.
-      if (!slip?.payloadBase64) {
-        reprintAttempts.current.set(orderId, (reprintAttempts.current.get(orderId) ?? 0) + 1);
-      }
+      await axiosClient.post(`/print-jobs/reprint/${orderId}`, {});
+      reprintAttempts.current.set(orderId, (reprintAttempts.current.get(orderId) ?? 0) + 1);
       setReprintFailures((prev) => {
         if (!(orderId in prev)) return prev;
         const next = { ...prev };
@@ -819,12 +759,10 @@ export const CashierTicketsPage: React.FC = () => {
       });
       void fetchOrdersRef.current(true);
     } catch (err: any) {
-      const isDevicePrintFailure = err instanceof Error && !('response' in err);
-      const failure = isDevicePrintFailure ? describePrinterFailure(err) : null;
       addToast({
         type: 'error',
-        title: failure?.title || t('toasts.reprintFailed'),
-        message: failure?.message || extractErrorMessage(err, t('errors.tryAgain')),
+        title: t('toasts.reprintFailed'),
+        message: extractErrorMessage(err, t('errors.tryAgain')),
       });
     }
   };
