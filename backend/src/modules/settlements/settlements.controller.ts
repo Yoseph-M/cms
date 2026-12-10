@@ -3,7 +3,7 @@ import { AuthenticatedRequest } from '../../middleware/auth.middleware';
 import { recordSettlement, getOrderSettlements, getSettlementById, getRemainingAmount } from '../../services/settlement.service';
 import { prisma } from '../../services/prisma.service';
 import { logger } from '../../utils/logger';
-import { OrderStatus, Prisma } from '@prisma/client';
+import { OrderStatus, Prisma, PrintJobStatus } from '@prisma/client';
 import {
   buildEscPosCustomerReceipt,
   getPrinterRegistry,
@@ -276,13 +276,6 @@ export async function createSettlement(req: AuthenticatedRequest, res: Response,
       requestFingerprint: `${orderId}:${amountMinor}:${method}`,
     });
 
-    let receiptSlip: {
-      transport: 'USB' | 'BLUETOOTH';
-      printerMacAddress: string | null;
-      printerVendorId: string | null;
-      printerProductId: string | null;
-      payloadBase64: string;
-    } | null = null;
     let receiptWarning: string | null = null;
 
     // A new payment produces a customer receipt using the customer-receipt
@@ -320,13 +313,18 @@ export async function createSettlement(req: AuthenticatedRequest, res: Response,
           );
 
           if (printer.transport === 'USB' || printer.transport === 'BLUETOOTH') {
-            receiptSlip = {
-              transport: printer.transport,
-              printerMacAddress: printer.macAddress,
-              printerVendorId: printer.vendorId,
-              printerProductId: printer.productId,
-              payloadBase64: payload.toString('base64'),
-            };
+            await prisma.printJob.create({
+              data: {
+                orderId,
+                station: printer.station,
+                transport: printer.transport,
+                printerMacAddress: printer.macAddress,
+                printerVendorId: printer.vendorId,
+                printerProductId: printer.productId,
+                payloadBase64: payload.toString('base64'),
+                status: PrintJobStatus.QUEUED,
+              },
+            });
           } else if (printer.transport === 'NETWORK' && printer.ip) {
             await sendToNetworkPrinter(printer.ip, printer.port, payload);
           } else {
@@ -344,7 +342,6 @@ export async function createSettlement(req: AuthenticatedRequest, res: Response,
     return res.status(result.isReplay ? 200 : 201).json({
       settlement: result.settlement,
       order: result.order,
-      receiptSlip,
       receiptWarning,
     });
   } catch (error: any) {
