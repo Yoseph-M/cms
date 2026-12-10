@@ -1,8 +1,8 @@
-# CMS Windows Print Agent
+# CMS Local Print Agent
 
-**Production-quality Windows Print Agent for CMS POS kitchen ticket printing.**
+**Local print agent for CMS POS kitchen tickets on Windows, macOS, and Linux.**
 
-This agent runs on Windows POS/cashier computers and handles automatic printing of kitchen order tickets through the Windows print spooler, preserving ESC/POS thermal printer commands.
+Install the agent on the POS computer connected to a USB/Bluetooth printer or its local printer queue. The browser submits jobs to CMS; the agent polls the backend and sends them to the operating system's printer queue. Browser Bluetooth/USB support is not required.
 
 ---
 
@@ -13,9 +13,9 @@ CMS Backend
     ↓
   PrintJob (MongoDB)
     ↓
-Windows Print Agent (This Application)
+Local Print Agent (This Application)
     ↓
-Windows Print Spooler
+CUPS or Windows Print Spooler
     ↓
   Printer Driver
     ↓
@@ -31,27 +31,43 @@ Physical Kitchen Printer
 - ✅ **Idempotent Operations** - Safe restarts and reconnections
 - ✅ **Durable Print Jobs** - Survives agent restarts
 - ✅ **Automatic Reconnection** - Recovers from network failures
-- ✅ **Printer Discovery** - Lists all Windows-installed printers
+- ✅ **Printer Discovery** - Lists the operating system's installed printers
 - ✅ **Multi-Station Support** - Kitchen, Bar, Cashier stations
 - ✅ **Secure Authentication** - Token-based agent authentication
 - ✅ **Comprehensive Logging** - Detailed operational logs
+
+## Quick setup for a POS user
+
+An owner or technician registers the agent once in **CMS → Settings → Print Agents** and copies its token. Download and extract the release package on the computer where the printer is installed:
+
+- **Windows:** double-click `scripts/setup.cmd` and follow the prompts.
+- **macOS:** open Terminal in the extracted folder and run `./scripts/setup-unix.sh`.
+- **Linux:** open a terminal in the extracted folder and run `./scripts/setup-unix.sh`.
+
+The setup asks for the CMS backend URL (ending in `/api`), the one-time agent token, a name for this computer, and its printer queue. The Windows wizard can install Node.js LTS with Windows Package Manager when it is missing. It installs dependencies and configures automatic startup at user sign-in. Windows uses Task Scheduler; macOS uses a LaunchAgent; Linux uses a systemd user service. Staff then use CMS in their browser as usual.
+
+The agent needs outbound internet access to the backend. On macOS/Linux, Node.js 18+ and CUPS (`lp`/`lpstat`) must be installed, and the printer queue must already work in the operating system. After setup, copy the selected queue name into **CMS → Settings → Printers** and choose **Test Print**.
+
+To create the release archives from the repository, run `npm run package:release` inside `print-agent`. It creates `release/cms-print-agent-v1.0.0.zip` and `.tar.gz`.
 
 ---
 
 ## Prerequisites
 
-### 1. Windows Operating System
-This agent **must run on Windows** (7, 10, 11, Server 2016+).
+### 1. POS computer
+- Windows 10/11 or Windows Server
+- macOS with CUPS printing enabled
+- Linux with CUPS (`lpstat` and `lp` commands installed)
 
-### 2. Printer Driver Installed
-Install your thermal printer's Windows driver **before** installing the agent.
+### 2. Printer queue installed
+Install the printer through the operating system before installing the agent. On macOS and Linux, the queue must be available through CUPS. For raw ESC/POS output, configure the queue without a graphics conversion driver when supported by the printer.
 
-**Example:**
+**Windows examples:**
 - EPSON TM-T20III → Install EPSON driver from manufacturer
 - XPrinter XP-Q200 → Install XPrinter driver
 - Generic POS-58 → Install appropriate USB/Serial driver
 
-**Verify:** Open **Control Panel → Devices and Printers** and confirm your printer appears.
+**Verify:** Confirm the printer appears in the operating system's printer settings. On macOS/Linux, `lpstat -p` should list it.
 
 ### 3. Node.js Installed
 Download and install **Node.js 18+** from [nodejs.org](https://nodejs.org/)
@@ -61,10 +77,10 @@ Download and install **Node.js 18+** from [nodejs.org](https://nodejs.org/)
 ## Installation
 
 ### Step 1: Install Printer Driver
-1. Connect your thermal printer (USB or Network)
-2. Install manufacturer's Windows driver
-3. Verify printer appears in **Control Panel → Devices and Printers**
-4. Print a Windows test page to confirm functionality
+1. Connect your thermal printer (USB, Bluetooth, or network)
+2. Install its operating system driver and configure the printer queue
+3. Confirm the printer appears in system printer settings
+4. Print an operating system test page to confirm functionality
 
 ### Step 2: Register Print Agent in CMS
 1. Log in to CMS as **Owner**
@@ -124,7 +140,7 @@ npm start
 **Expected output:**
 ```
 [INFO] Starting CMS Print Agent
-[INFO] Windows printers discovered: EPSON TM-T20III, Microsoft Print to PDF
+[INFO] Discovered printers: EPSON TM-T20III
 [INFO] Backend connection test successful
 [INFO] Print agent is now running
 [INFO] No pending jobs
@@ -136,10 +152,10 @@ Press `Ctrl+C` to stop.
 1. Log in to CMS as **Owner**
 2. Navigate to **Settings → Printers**
 3. Add or edit the **Kitchen** printer
-4. Select **Transport Type: Windows Print Agent**
-5. Enter **Printer Name** exactly as shown in Windows
+4. Select **Transport Type: USB** or **Bluetooth**
+5. Enter the printer queue name exactly as shown on the agent computer
    - Example: `EPSON TM-T20III`
-   - Find exact name in Control Panel → Devices and Printers
+   - Find the exact name in the agent computer's printer settings
 6. Click **Test Print** to verify
 
 ---
@@ -207,7 +223,7 @@ For production use, configure the agent to start automatically with Windows.
 - **Solution:** Create `.env` file from `.env.example` and configure it
 
 **Error:** `Printer module not available`
-- **Solution:** Agent must run on Windows. Install on the POS computer, not the server.
+- **Solution:** On Windows, reinstall the agent dependencies so the Windows spooler module is installed. On macOS/Linux, confirm CUPS is installed and `lpstat -p` lists the queue.
 
 ### Cannot connect to backend
 **Error:** `Cannot connect to CMS backend`
