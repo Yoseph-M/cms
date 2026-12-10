@@ -40,7 +40,7 @@ export const OwnerPrintAgents: React.FC = () => {
     if (!newName.trim()) return;
     setIsCreating(true);
     try {
-      const { data } = await axiosClient.post('/print-agents/register', { name: newName });
+      const { data } = await axiosClient.post('/print-agents/register', { name: newName, station: 'kitchen' });
       setNewToken({ name: data.agent.name, token: data.token });
       setNewName('');
       queryClient.invalidateQueries({ queryKey: ['print-agents'] });
