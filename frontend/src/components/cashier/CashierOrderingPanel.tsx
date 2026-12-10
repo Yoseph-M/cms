@@ -1,11 +1,4 @@
 import { extractErrorMessage } from "../../utils/errorHandler";
-import {
-  prepareKitchenTicketPrinter,
-  printKitchenTicket,
-  type TestSlip,
-} from '../../hooks/useHardwarePrinter';
-import { describePrinterFailure } from '../../utils/printerErrors';
-import { usePrintersQuery } from '../../hooks/useCachedQueries';
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -105,9 +98,6 @@ export const CashierOrderingPanel: React.FC<CashierOrderingPanelProps> = ({ onOr
   const { addToast } = useToastStore();
   const { t } = useTranslation('cashier');
   const menuQuery = useMenuQuery();
-  const printersQuery = usePrintersQuery();
-  const printerRegistry = printersQuery.data ?? [];
-  const kitchenPrinter = printerRegistry.find((printer: any) => printer.station === 'kitchen') ?? printerRegistry[0];
   const items: MenuItem[] = menuQuery.data ?? [];
 
   type CategoryKey = 'ALL' | 'FOOD' | 'DRINK' | 'DESSERT' | 'OTHER';
@@ -239,24 +229,6 @@ export const CashierOrderingPanel: React.FC<CashierOrderingPanelProps> = ({ onOr
 
     setIsSubmitting(true);
     try {
-      let prepareFailure: unknown = null;
-      let printerPrepared = false;
-      if (kitchenPrinter?.transport === 'USB' || kitchenPrinter?.transport === 'BLUETOOTH') {
-        try {
-          await prepareKitchenTicketPrinter({
-            transport: kitchenPrinter.transport,
-            printerMacAddress: kitchenPrinter.macAddress ?? null,
-            printerVendorId: kitchenPrinter.vendorId ?? null,
-            printerProductId: kitchenPrinter.productId ?? null,
-          }, { allowDevicePicker: false });
-          printerPrepared = true;
-        } catch (err) {
-          // Save the order even if this device cannot access its configured
-          // printer. The warning below keeps the missing ticket visible.
-          prepareFailure = err;
-        }
-      }
-
       const clientOrderId = crypto.randomUUID();
       const res = await axiosClient.post('/orders', {
         clientOrderId,
@@ -270,34 +242,7 @@ export const CashierOrderingPanel: React.FC<CashierOrderingPanelProps> = ({ onOr
           notes: l.notes || '',
         })),
       });
-      const printSlip = res.data?.printSlip as (Partial<TestSlip> & { printJobId?: string }) | undefined;
-      let localPrintWarning: string | null = prepareFailure
-        ? (prepareFailure instanceof Error ? describePrinterFailure(prepareFailure).message : 'The printer could not be selected.')
-        : null;
-      if (printSlip?.payloadBase64 && (printSlip.transport === 'USB' || printSlip.transport === 'BLUETOOTH')) {
-        if (!prepareFailure) {
-          try {
-            // The printer registry may still be loading on a fast first order;
-            // in that case use the ticket's own target as a fallback.
-            if (!printerPrepared) {
-              await prepareKitchenTicketPrinter(printSlip as TestSlip, { allowDevicePicker: false });
-            }
-            await printKitchenTicket(printSlip as TestSlip, printSlip.printJobId);
-          } catch (printErr: any) {
-            const failure = printErr instanceof Error ? describePrinterFailure(printErr) : null;
-            localPrintWarning = failure?.message || extractErrorMessage(printErr) || 'The kitchen ticket could not be printed.';
-          }
-        } else if (printSlip.printJobId) {
-          await axiosClient.post(`/print-jobs/frontend/${printSlip.printJobId}/ack`, {
-            status: 'FAILED',
-            error: prepareFailure instanceof Error ? prepareFailure.message : 'The printer could not be selected.',
-          }).catch(() => undefined);
-        }
-      }
-
-      // The order is saved either way — but the kitchen ticket must never fail
-      // silently. Tell the cashier straight away if it never reached the printer.
-      const printWarning: string | null = localPrintWarning || res.data?.printWarning || null;
+      const printWarning: string | null = res.data?.printWarning || null;
       if (printWarning) {
         addToast({
           type: 'warning',
