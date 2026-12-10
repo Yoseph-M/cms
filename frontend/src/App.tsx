@@ -6,7 +6,6 @@ import { useSocketStore } from './store/socketStore';
 import { useOfflineSyncStore } from './store/offlineSyncStore';
 import { useSettingsStore } from './store/settingsStore';
 import { useThemeStore } from './store/themeStore';
-import { useHardwarePrinter } from './hooks/useHardwarePrinter';
 import { useIdleLogout } from './hooks/useIdleLogout';
 import { purgeCachedServerData, subscribeToDataReset } from './lib/dataReset';
 
@@ -201,8 +200,6 @@ export const AppRoutes: React.FC = () => {
    * on, the owner keeps their regular overview only.
    */
   const managerConsolidated = settings['managerDashboardEnabled'] === 'false';
-
-  useHardwarePrinter();
 
   // End the session after 30 minutes without interaction. This is what stops a
   // tab left open on the counter from staying signed in indefinitely.
