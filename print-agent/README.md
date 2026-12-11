@@ -210,7 +210,7 @@ For production use, configure the agent to start automatically with Windows.
 | `AGENT_NAME` | No | `Unknown Agent` | Display name for this agent |
 | `STATIONS` | No | `kitchen` | Comma-separated stations: `kitchen,bar,cashier` |
 | `LOG_LEVEL` | No | `info` | Logging level: `debug`, `info`, `warn`, `error` |
-| `POLL_INTERVAL_MS` | No | `3000` | How often to check for new jobs (milliseconds) |
+| `POLL_INTERVAL_MS` | No | `5000` | Minimum delay between job polls (milliseconds); the agent adds up to 1 second of jitter |
 | `MAX_RECONNECT_ATTEMPTS` | No | `10` | Max reconnection attempts before shutdown |
 | `RECONNECT_DELAY_MS` | No | `5000` | Initial delay between reconnection attempts |
 

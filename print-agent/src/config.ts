@@ -45,7 +45,10 @@ function validateConfig(): AgentConfig {
   const agentName = process.env.AGENT_NAME || 'Unknown Agent';
   const station = process.env.STATION || 'kitchen';
   const logLevel = process.env.LOG_LEVEL || 'info';
-  const pollIntervalMs = parseInt(process.env.POLL_INTERVAL_MS || '3000', 10);
+  const configuredPollInterval = parseInt(process.env.POLL_INTERVAL_MS || '5000', 10);
+  const pollIntervalMs = Number.isFinite(configuredPollInterval) && configuredPollInterval > 0
+    ? configuredPollInterval
+    : 5000;
   const heartbeatIntervalMs = parseInt(process.env.HEARTBEAT_INTERVAL_MS || '30000', 10);
   const reconnectDelayMs = parseInt(process.env.RECONNECT_DELAY_MS || '5000', 10);
   const maxReconnectDelayMs = parseInt(process.env.MAX_RECONNECT_DELAY_MS || '60000', 10);

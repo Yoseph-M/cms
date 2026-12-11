@@ -17,6 +17,7 @@ class PrintAgent {
   private isShuttingDown = false;
   private reconnectAttempts = 0;
   private currentReconnectDelay = config.reconnectDelayMs;
+  private pollingActive = false;
   private discoveredPrinters = discoverLocalPrinters();
 
   constructor() {
@@ -121,15 +122,21 @@ class PrintAgent {
    * Start polling for pending print jobs
    */
   private startPolling(): void {
-    if (this.pollTimer) {
-      clearInterval(this.pollTimer);
-    }
+    this.stopPolling();
+    this.pollingActive = true;
 
-    logger.info({ intervalMs: config.pollIntervalMs }, 'Starting job polling');
+    const jitterMaxMs = Math.min(1000, Math.floor(config.pollIntervalMs * 0.2));
+    logger.info({ intervalMs: config.pollIntervalMs, jitterMaxMs }, 'Starting job polling');
+    this.scheduleNextPoll(jitterMaxMs);
+  }
 
-    this.pollTimer = setInterval(async () => {
-      if (this.isShuttingDown) return;
+  private scheduleNextPoll(jitterMaxMs = Math.min(1000, Math.floor(config.pollIntervalMs * 0.2))): void {
+    if (!this.pollingActive || this.isShuttingDown) return;
+    const delayMs = config.pollIntervalMs + Math.floor(Math.random() * (jitterMaxMs + 1));
 
+    this.pollTimer = setTimeout(async () => {
+      this.pollTimer = null;
+      if (!this.pollingActive || this.isShuttingDown) return;
       try {
         await processPendingJobs(this.apiClient);
       } catch (err: any) {
@@ -141,9 +148,12 @@ class PrintAgent {
           this.stopPolling();
           this.stopHeartbeat();
           await this.scheduleReconnect();
+          return;
         }
       }
-    }, config.pollIntervalMs);
+
+      this.scheduleNextPoll(jitterMaxMs);
+    }, delayMs);
   }
 
   /**
@@ -166,8 +176,9 @@ class PrintAgent {
    * Stop polling
    */
   private stopPolling(): void {
+    this.pollingActive = false;
     if (this.pollTimer) {
-      clearInterval(this.pollTimer);
+      clearTimeout(this.pollTimer);
       this.pollTimer = null;
       logger.info('Stopped job polling');
     }

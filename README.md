@@ -66,6 +66,7 @@ Both modes maintain data consistency, but replica set mode provides stronger ato
 | `NODE_ENV` | `production` enables Secure/None cookies over HTTPS | `development` |
 | `COOKIE_SAME_SITE` | Force cookie SameSite: `strict` \| `lax` \| `none` (overrides auto-detection) | auto: `none` cross-site, else `lax` |
 | `COOKIE_SECURE` | Force cookie Secure flag: `true` \| `false` (overrides protocol detection) | auto: HTTPS only |
+| `TRUST_PROXY_HOPS` | Number of trusted reverse-proxy hops in front of the API. Applied only when `NODE_ENV=production`; set it to the exact nginx/proxy count. | `1` |
 | `BOOTSTRAP_OWNER_PASSWORD` | Only read while the database has **no owner**: creates the first owner account on startup. Unset it once you can sign in. | — (no owner created) |
 | `BOOTSTRAP_OWNER_USERNAME` / `_NAME` / `_PHONE` | Optional identity for that first owner | `owner` / `Owner` / — |
 
@@ -73,6 +74,12 @@ Both modes maintain data consistency, but replica set mode provides stronger ato
 
 - `Secure` is set only when the browser-facing connection is HTTPS (direct TLS or `X-Forwarded-Proto: https` from nginx). On plain-HTTP deployments the flag is omitted — a `Secure` cookie over HTTP is silently dropped by browsers, which logs users out on every page refresh.
 - `SameSite=None` is used only when the SPA and API are on **different sites** (browser `Origin` host differs from the API `Host`), because cross-site credentialed requests require it. Same-origin/same-site deployments keep `SameSite=Lax`. `SameSite=None` is never emitted without `Secure`.
+
+### Reverse proxy and print-agent polling
+
+In production the API trusts one proxy hop by default. Set `TRUST_PROXY_HOPS` to the exact number of proxies between the client and Express (for example, `1` for nginx directly in front of the API). Keep the API reachable only through that proxy when using a nonzero hop count; do not set Express `trust proxy` to `true`.
+
+The print agent polls every 5 seconds by default and adds up to 1 second of random delay to spread requests across agents. Override `POLL_INTERVAL_MS` only when the deployment needs a different interval. Print pending routes skip the global 1,000-request API limit and instead use a 5,000-request per-15-minute limit keyed to the authenticated agent or user. Other API requests are keyed by authenticated user, hashed agent token, or client IP.
 
 ### Frontend (`frontend/.env`)
 

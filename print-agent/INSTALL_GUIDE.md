@@ -116,8 +116,8 @@ Before beginning installation, ensure:
    # Log level
    LOG_LEVEL=info
    
-   # Poll interval (3 seconds default)
-   POLL_INTERVAL_MS=3000
+   # Poll interval (5 seconds default, plus up to 1 second of jitter)
+   POLL_INTERVAL_MS=5000
    
    # Reconnection settings
    MAX_RECONNECT_ATTEMPTS=10
@@ -295,7 +295,7 @@ For production use, configure the agent to start automatically with Windows.
 ### Monitoring
 
 - **Agent Status:** Check CMS → Print Agents for online/offline status
-- **Last Heartbeat:** Updates every 3 seconds when agent polls for jobs
+- **Last Heartbeat:** Refreshes when the agent polls (about every 5–6 seconds by default)
 - **Print Job History:** Check individual orders for print status
 
 ### Logging

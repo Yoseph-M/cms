@@ -1,6 +1,47 @@
 import rateLimit from 'express-rate-limit';
 import { Request, Response } from 'express';
+import crypto from 'crypto';
 import { config } from '../config';
+import { verifyAccessToken } from '../utils/security';
+
+/**
+ * Use a stable authenticated identity when the request has one. The global
+ * limiter runs before route authentication, so verify Bearer tokens here;
+ * never trust an unverified JWT payload for a rate-limit key.
+ */
+export function rateLimitKeyForRequest(req: Request): string {
+  const agentId = (req as any).agentId;
+  if (typeof agentId === 'string' && agentId) return `agent:${agentId}`;
+
+  const agentHeader = req.headers['x-agent-token'];
+  const agentToken = typeof agentHeader === 'string' ? agentHeader : undefined;
+  if (agentToken) {
+    const tokenHash = crypto.createHash('sha256').update(agentToken).digest('hex');
+    return `agent-token:${tokenHash}`;
+  }
+
+  const authenticatedUserId = (req as any).user?.userId;
+  if (typeof authenticatedUserId === 'string' && authenticatedUserId) return `user:${authenticatedUserId}`;
+
+  const authorization = req.headers.authorization;
+  if (authorization?.startsWith('Bearer ')) {
+    try {
+      const { userId } = verifyAccessToken(authorization.slice('Bearer '.length));
+      if (userId) return `user:${userId}`;
+    } catch {
+      // Invalid/expired tokens fall back to the network identity.
+    }
+  }
+
+  return `ip:${req.ip || req.socket.remoteAddress || 'unknown'}`;
+}
+
+/** These frequent polling routes use their own authenticated limiters. */
+export function isPrintJobPollingRequest(req: Request): boolean {
+  if (req.method !== 'GET') return false;
+  const path = (req.originalUrl || req.url).split('?')[0].replace(/\/+$/, '');
+  return path === '/api/print-jobs/pending' || path === '/api/print-jobs/frontend/pending';
+}
 
 /**
  * Rate limiter for agent registration to prevent abuse
@@ -13,10 +54,7 @@ export const agentRegistrationLimiter = rateLimit({
   message: { error: 'Too many agent registrations. Please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req: Request) => {
-    // Rate limit by authenticated user ID
-    return (req as any).user?.userId || req.ip || 'anonymous';
-  },
+  keyGenerator: rateLimitKeyForRequest,
 });
 
 /**
@@ -28,9 +66,7 @@ export const testPrintLimiter = rateLimit({
   message: { error: 'Too many test print requests. Please slow down.' },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req: Request) => {
-    return (req as any).user?.userId || req.ip || 'anonymous';
-  },
+  keyGenerator: rateLimitKeyForRequest,
 });
 
 /**
@@ -42,9 +78,7 @@ export const reprintLimiter = rateLimit({
   message: { error: 'Too many reprint requests. Please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req: Request) => {
-    return (req as any).user?.userId || req.ip || 'anonymous';
-  },
+  keyGenerator: rateLimitKeyForRequest,
 });
 
 /**
@@ -56,9 +90,7 @@ export const retryPrintLimiter = rateLimit({
   message: { error: 'Too many retry requests. Please wait before retrying.' },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req: Request) => {
-    return (req as any).user?.userId || req.ip || 'anonymous';
-  },
+  keyGenerator: rateLimitKeyForRequest,
 });
 
 /**
@@ -70,8 +102,28 @@ export const agentHeartbeatLimiter = rateLimit({
   message: { error: 'Heartbeat rate limit exceeded' },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req: Request) => {
-    // Rate limit by agent ID
-    return (req as any).agentId || req.ip || 'anonymous';
-  },
+  keyGenerator: rateLimitKeyForRequest,
+});
+
+/**
+ * Agent and browser print clients poll frequently to avoid leaving tickets
+ * queued. Authentication middleware runs first, so each agent/user gets its
+ * own generous budget instead of sharing the global API request budget.
+ */
+export const agentPrintPollingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5_000,
+  message: { error: 'Print agent polling limit exceeded. Please retry shortly.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: rateLimitKeyForRequest,
+});
+
+export const frontendPrintPollingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5_000,
+  message: { error: 'Print polling limit exceeded. Please retry shortly.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: rateLimitKeyForRequest,
 });

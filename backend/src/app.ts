@@ -34,6 +34,7 @@ import printAgentsRoutes from './modules/print-agents/print-agents.routes';
 import printJobsRoutes from './modules/print-jobs/print-jobs.routes';
 
 import { errorHandler } from './middleware/error.middleware';
+import { isPrintJobPollingRequest, rateLimitKeyForRequest } from './middleware/rate-limit.middleware';
 import { prisma } from './services/prisma.service';
 import { hashPassword } from './utils/security';
 import { Role, MenuCategory } from '@prisma/client';
@@ -46,6 +47,12 @@ import YAML from 'yamljs';
 import path from 'path';
 
 export const app = express();
+
+// Production deployments sit behind nginx. Keep this disabled for local and
+// test runs, and trust only the configured number of proxy hops in production.
+if (config.nodeEnv === 'production') {
+  app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
+}
 
 // Sentry Init
 Sentry.init({
@@ -123,7 +130,9 @@ const apiLimiter = rateLimit({
   max: 1000, // Limit each IP to 1000 requests per `window` (here, per 15 minutes)
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many requests, please try again later.' }
+  message: { error: 'Too many requests, please try again later.' },
+  keyGenerator: rateLimitKeyForRequest,
+  skip: (req) => isPrintJobPollingRequest(req),
 });
 
 import { requireManagerDashboard } from './middleware/feature.middleware';
