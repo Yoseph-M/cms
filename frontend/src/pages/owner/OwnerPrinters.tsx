@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { axiosClient } from '../../api/axiosClient';
 import { useToastStore } from '../../store/toastStore';
 import { useSocketStore } from '../../store/socketStore';
@@ -814,6 +815,22 @@ export const OwnerPrinters: React.FC<{ canManage?: boolean }> = ({ canManage = t
                       <p className="text-[11px] leading-relaxed text-muted-foreground">
                         {agentPrinterQueues.length > 0 ? t('printers.discoveredQueueHelp') : t('printers.agentQueueNameHelp')}
                       </p>
+                      {agentPrinterQueues.length === 0 && (
+                        <div className="space-y-1 pt-1 text-xs">
+                          <p className="text-muted-foreground">{t('printers.agentDownloadHint')}</p>
+                          <div className="flex flex-wrap gap-x-3 gap-y-1">
+                            <a className="font-medium text-primary underline underline-offset-2" href={`${import.meta.env.BASE_URL}downloads/cms-print-agent-windows.zip`} download>
+                              {t('printers.agentDownloadWindows')}
+                            </a>
+                            <a className="font-medium text-primary underline underline-offset-2" href={`${import.meta.env.BASE_URL}downloads/cms-print-agent-macos-linux.tar.gz`} download>
+                              {t('printers.agentDownloadUnix')}
+                            </a>
+                            <Link className="font-medium text-primary underline underline-offset-2" to="/owner/admin?tab=agents">
+                              {t('printers.registerAgentLink')}
+                            </Link>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 

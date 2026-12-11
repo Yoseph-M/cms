@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Ca
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
-import { Plus, Trash2, KeyRound, Server } from 'lucide-react';
+import { Plus, Trash2, KeyRound, Server, Download } from 'lucide-react';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { extractErrorMessage } from '../../utils/errorHandler';
 import { LoadingState } from '../../components/common/LoadingState';
@@ -71,6 +71,30 @@ export const OwnerPrintAgents: React.FC = () => {
           <p className="text-sm text-muted-foreground mt-0.5">{t('printAgents.subtitle')}</p>
         </div>
       </div>
+
+      <Card>
+        <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="max-w-2xl">
+            <h4 className="font-semibold">{t('printAgents.installTitle')}</h4>
+            <p className="mt-1 text-sm text-muted-foreground">{t('printAgents.installHint')}</p>
+            <p className="mt-2 text-xs text-muted-foreground">{t('printAgents.installSteps')}</p>
+          </div>
+          <div className="flex shrink-0 flex-col gap-2 sm:items-stretch">
+            <Button asChild variant="outline">
+              <a href={`${import.meta.env.BASE_URL}downloads/cms-print-agent-windows.zip`} download>
+                <Download className="h-4 w-4" />
+                {t('printAgents.downloadWindows')}
+              </a>
+            </Button>
+            <Button asChild variant="outline">
+              <a href={`${import.meta.env.BASE_URL}downloads/cms-print-agent-macos-linux.tar.gz`} download>
+                <Download className="h-4 w-4" />
+                {t('printAgents.downloadUnix')}
+              </a>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardContent className="p-6">

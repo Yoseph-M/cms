@@ -173,6 +173,12 @@ describe('printer setup', () => {
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'USB' }));
     expect(screen.getByRole('button', { name: /Scan for USB printers/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download Windows package (.zip)' }))
+      .toHaveAttribute('href', '/downloads/cms-print-agent-windows.zip');
+    expect(screen.getByRole('link', { name: 'Download macOS/Linux package' }))
+      .toHaveAttribute('href', '/downloads/cms-print-agent-macos-linux.tar.gz');
+    expect(screen.getByRole('link', { name: 'Register an agent' }))
+      .toHaveAttribute('href', '/owner/admin?tab=agents');
     expect(screen.queryByText(/Discovered Printers/i)).not.toBeInTheDocument();
     expect(document.getElementById('pr-ip')).toBeNull();
   });
@@ -189,7 +195,7 @@ describe('printer setup', () => {
     // The browser id identifies the device to this tab only, so it is never
     // displayed, and the agent's queue name is what actually gets printed to.
     expect(sheet.queryByText(/aB3\+\/xYzQ0AbCdEfGhIj/)).not.toBeInTheDocument();
-    expect(sheet.queryByText(/MAC/i)).not.toBeInTheDocument();
+    expect(sheet.queryByText(/^MAC(?:\s|$)/i)).not.toBeInTheDocument();
     expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Bluetooth printer found' }));
 
     fireEvent.change(sheet.getByLabelText('Printer name on the print-agent computer'), {
