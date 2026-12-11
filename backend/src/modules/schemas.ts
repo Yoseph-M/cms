@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Role, MenuCategory, OrderStatus, PaymentMethod, AttendanceStatus } from '@prisma/client';
+import { Role, MenuCategory, OrderStatus, PaymentMethod, AttendanceStatus, PrintTransport } from '@prisma/client';
 
 // ---------- Auth Schemas ----------
 export const loginSchema = z.object({
@@ -78,6 +78,85 @@ export const updateOwnProfileSchema = z.object({
 
 export const updateSystemSettingSchema = z.object({
   value: z.string().min(1, 'Value is required'),
+});
+
+const DEFAULT_PRINTER_CIDRS = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
+const IPV4_PATTERN = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+function ipv4ToNumber(value: string): number | null {
+  if (!IPV4_PATTERN.test(value)) return null;
+  return value.split('.').reduce((result, octet) => ((result << 8) | Number(octet)) >>> 0, 0);
+}
+
+function ipv4MatchesCidr(ip: number, cidr: string): boolean {
+  const [range, prefixText] = cidr.trim().split('/');
+  const network = ipv4ToNumber(range);
+  const prefix = prefixText === undefined ? 32 : Number(prefixText);
+  if (network === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) return false;
+  const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+  return (ip & mask) === (network & mask);
+}
+
+export function isAllowedPrinterAddress(address: string): boolean {
+  const ip = ipv4ToNumber(address);
+  if (ip === null) return false;
+  const configured = process.env.PRINTER_ALLOWED_CIDRS;
+  const cidrs = configured === undefined
+    ? DEFAULT_PRINTER_CIDRS
+    : configured.split(',').map((entry) => entry.trim()).filter(Boolean);
+  return cidrs.some((cidr) => ipv4MatchesCidr(ip, cidr));
+}
+
+export function isAllowedPrinterPort(port: number): boolean {
+  const configured = (process.env.PRINTER_ALLOWED_PORTS || '9100')
+    .split(',')
+    .map((entry) => Number(entry.trim()))
+    .filter((value) => Number.isInteger(value) && value >= 1 && value <= 65535);
+  return configured.includes(port);
+}
+
+const printerMacSchema = z.string().trim().regex(/^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$/).nullable().optional();
+const printerDeviceIdSchema = z.string().trim().regex(/^[A-Za-z0-9+/_=-]{4,64}$/).nullable().optional();
+const printerHexIdSchema = z.string().trim().regex(/^[0-9A-Fa-f]{1,8}$/).nullable().optional();
+
+const printerStationBaseSchema = z.object({
+  station: z.string().trim().max(50).regex(/^[a-z0-9-]+$/i).optional(),
+  transport: z.nativeEnum(PrintTransport).optional(),
+  deviceName: z.string().trim().max(200).nullable().optional(),
+  macAddress: z.union([printerMacSchema, printerDeviceIdSchema]).optional(),
+  hardwareMac: printerMacSchema,
+  vendorId: printerHexIdSchema,
+  productId: printerHexIdSchema,
+  ip: z.string().trim().nullable().optional(),
+  port: z.number().int().min(1).max(65535).nullable().optional(),
+}).strict();
+
+export const printerStationSchema = printerStationBaseSchema.superRefine((station, context) => {
+  if (station.transport !== PrintTransport.NETWORK) return;
+  if (!station.ip || !isAllowedPrinterAddress(station.ip)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['ip'], message: 'Printer IP must be inside an allowed private network.' });
+  }
+  const port = station.port ?? 9100;
+  if (!isAllowedPrinterPort(port)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['port'], message: 'Printer port is not allowed.' });
+  }
+});
+
+export const updatePrintersSchema = z.object({
+  stations: z.array(printerStationSchema).max(10),
+}).strict();
+
+export const updatePrinterSchema = printerStationBaseSchema.partial().strict().superRefine((station, context) => {
+  if (station.transport !== PrintTransport.NETWORK && station.ip === undefined && station.port === undefined) return;
+  if (station.ip !== undefined && station.ip !== null && !isAllowedPrinterAddress(station.ip)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['ip'], message: 'Printer IP must be inside an allowed private network.' });
+  }
+  if (station.port !== undefined && station.port !== null && !isAllowedPrinterPort(station.port)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['port'], message: 'Printer port is not allowed.' });
+  }
+  if (station.transport === PrintTransport.NETWORK && station.ip === undefined) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['ip'], message: 'Network printers require an allowed private IP.' });
+  }
 });
 
 // ---------- Menu Schemas ----------

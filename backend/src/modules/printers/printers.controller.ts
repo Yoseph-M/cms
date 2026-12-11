@@ -8,7 +8,7 @@ import {
 } from '../../services/printer.service';
 import { getReceiptSettings } from '../../services/receipt-settings.service';
 import { prisma } from '../../services/prisma.service';
-import { PrintJobStatus } from '@prisma/client';
+import { PrintJobStatus, Role } from '@prisma/client';
 import { emitToLiveOrders } from '../../services/socket.service';
 
 import { recordAudit } from '../../services/audit.service';
@@ -115,6 +115,22 @@ export async function updatePrinters(req: AuthenticatedRequest, res: Response) {
     }
   }
 
+  const existingPrinters = await prisma.printerStation.findMany();
+  if (req.user!.role === Role.CASHIER) {
+    const nextByStation = new Map(normalized.map((station) => [station.station, station]));
+    const previousByStation = new Map(existingPrinters.map((station) => [station.station, station]));
+    const changesNetwork = [...new Set([...previousByStation.keys(), ...nextByStation.keys()])].some((station) => {
+      const before = previousByStation.get(station);
+      const after = nextByStation.get(station);
+      return before?.transport === 'NETWORK' || after?.transport === 'NETWORK'
+        ? before?.transport !== after?.transport || before?.ip !== (after?.ip ?? null) || before?.port !== (after?.port ?? null)
+        : false;
+    });
+    if (changesNetwork) {
+      return res.status(403).json({ error: 'Only an owner or manager can change network printer settings.' });
+    }
+  }
+
   await prisma.$transaction([
     prisma.printerStation.deleteMany(),
     ...normalized.map((s) =>
@@ -139,7 +155,10 @@ export async function updatePrinters(req: AuthenticatedRequest, res: Response) {
     actorId: userId,
     actionType: 'PRINTER_CONFIG_UPDATE',
     targetType: 'PrinterStation',
-    details: { stations: normalized.map((s) => ({ station: s.station, transport: s.transport })) },
+    details: {
+      before: existingPrinters.map(({ station, transport, ip, port }) => ({ station, transport, ip, port })),
+      after: normalized.map(({ station, transport, ip, port }) => ({ station, transport, ip, port })),
+    },
   });
 
   logger.info({ userId, stationCount: normalized.length }, 'Printer configuration updated');
@@ -171,6 +190,16 @@ export async function updatePrinter(req: AuthenticatedRequest, res: Response) {
   });
   if (!existing) return res.status(404).json({ error: 'Printer not found.' });
 
+  const nextTransport = updates.transport ?? existing.transport;
+  const nextIp = updates.ip !== undefined ? updates.ip : existing.ip;
+  const nextPort = updates.port !== undefined ? updates.port : existing.port;
+  const changesNetwork = existing.transport === 'NETWORK' || nextTransport === 'NETWORK'
+    ? existing.transport !== nextTransport || existing.ip !== nextIp || existing.port !== nextPort
+    : false;
+  if (req.user!.role === Role.CASHIER && changesNetwork) {
+    return res.status(403).json({ error: 'Only an owner or manager can change network printer settings.' });
+  }
+
   const updated = await prisma.printerStation.update({
     where: { id: existing.id },
     data: {
@@ -192,7 +221,10 @@ export async function updatePrinter(req: AuthenticatedRequest, res: Response) {
     actionType: 'PRINTER_UPDATE',
     targetType: 'PrinterStation',
     targetId: existing.id,
-    details: { station: updated.station, transport: updated.transport },
+    details: {
+      before: { station: existing.station, transport: existing.transport, ip: existing.ip, port: existing.port },
+      after: { station: updated.station, transport: updated.transport, ip: updated.ip, port: updated.port },
+    },
   });
 
   logger.info({ userId, printerId: existing.id, station: updated.station }, 'Printer updated');
@@ -261,7 +293,6 @@ export async function testPrint(req: AuthenticatedRequest, res: Response) {
       logger.warn({ userId, station: printer.station, detail }, 'Network test print failed');
       return res.status(502).json({
         error: `Could not reach the printer at ${printer.ip}. Check that it is switched on and on the same network.`,
-        details: detail,
       });
     }
   }

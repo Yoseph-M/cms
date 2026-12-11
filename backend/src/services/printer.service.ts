@@ -1,5 +1,6 @@
 import net from 'net';
 import { logger } from '../utils/logger';
+import { isAllowedPrinterAddress, isAllowedPrinterPort } from '../modules/schemas';
 import { emitToLiveOrders } from './socket.service';
 import { createNotification } from './notification.service';
 import { prisma } from './prisma.service';
@@ -457,6 +458,12 @@ export async function sendToNetworkPrinter(
   timeoutMs = NETWORK_PRINT_TIMEOUT_MS,
 ): Promise<void> {
   const targetPort = port && port > 0 ? port : DEFAULT_NETWORK_PRINT_PORT;
+  if (!isAllowedPrinterAddress(ip)) {
+    throw new Error('Printer address is outside the allowed private networks.');
+  }
+  if (!isAllowedPrinterPort(targetPort)) {
+    throw new Error('Printer port is not allowed.');
+  }
 
   await new Promise<void>((resolve, reject) => {
     const socket = new net.Socket();
