@@ -77,7 +77,11 @@ export const updateOwnProfileSchema = z.object({
 });
 
 export const updateSystemSettingSchema = z.object({
-  value: z.string().min(1, 'Value is required'),
+  value: z
+    .string()
+    .min(1, 'Value is required')
+    .max(20 * 1024, 'Value must be 20 KB or smaller')
+    .refine((value) => Buffer.byteLength(value, 'utf8') <= 20 * 1024, 'Value must be 20 KB or smaller'),
 });
 
 const DEFAULT_PRINTER_CIDRS = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
