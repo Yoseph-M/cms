@@ -65,6 +65,37 @@ describe('Order & ESC/POS Printing Engine', () => {
 });
 
 describe('Bound order inputs', () => {
+  it('snapshots the menu item Amharic name with the sale-time order item', async () => {
+    const p = getPrisma();
+    const waiter = await seedTestUser({ role: 'WAITER' as any });
+    const menuItem = await p.menuItem.create({
+      data: {
+        name: 'Doro Wat',
+        nameAmharic: 'ዶሮ ወጥ',
+        category: 'FOOD',
+        price: 250,
+        isAvailable: true,
+      },
+    });
+
+    const response = await request(app)
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${waiter.accessToken}`)
+      .send({
+        clientOrderId: uuid(),
+        tableNumber: '12',
+        items: [{ menuItemId: menuItem.id, quantity: 1 }],
+      })
+      .expect(201);
+
+    expect(response.body.order.items[0]).toMatchObject({
+      name: 'Doro Wat',
+      nameAmharic: 'ዶሮ ወጥ',
+    });
+    const persisted = await p.order.findUnique({ where: { id: response.body.order.id } });
+    expect(persisted?.items[0].nameAmharic).toBe('ዶሮ ወጥ');
+  });
+
   it('accepts 100 items and rejects 101, malformed ids, oversized notes, tables, and quantities', async () => {
     const p = getPrisma();
     const waiter = await seedTestUser({ role: 'WAITER' as any, email: 'bounded-waiter@pos.com' });

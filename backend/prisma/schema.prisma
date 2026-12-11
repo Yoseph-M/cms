@@ -540,6 +540,7 @@ model MarketplaceOrder {
 type OrderItem {
   menuItemId String @db.ObjectId
   name       String // snapshot at sale time — never re-read from MenuItem later
+  nameAmharic String? // localized display-name snapshot for thermal receipts
   unitPrice  Int // snapshot at sale time, stored in ETB as a whole number
   quantity   Int
   notes      String @default("")

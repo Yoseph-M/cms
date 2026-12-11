@@ -18,6 +18,7 @@
     "repair:money-scale": "tsx scripts/repair-money-scale-orders.ts"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "@prisma/client": "^6.0.0",
     "@sentry/node": "^8.26.0",
     "bcrypt": "^5.1.1",

@@ -39,6 +39,7 @@ export interface RefreshResponse {
 export interface OrderItem {
   menuItemId: string;
   name: string;
+  nameAmharic?: string | null;
   /** Minor units (e.g. cents) */
   unitPrice: number;
   quantity: number;

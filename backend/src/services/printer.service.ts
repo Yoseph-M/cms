@@ -11,6 +11,12 @@ import {
   type PrintLayoutSettings,
 } from './receipt-settings.service';
 import { PrismaClient, PrintJobKind, PrintJobStatus, PrintTransport } from '@prisma/client';
+import {
+  containsNonAscii,
+  renderEscPosRasterLine,
+  sanitizePrintText,
+  wrapRasterText,
+} from './printer-rasterizer';
 
 export interface PrinterStation {
   id?: string;
@@ -85,25 +91,9 @@ export function invalidatePrinterCache(): void {
 }
 
 /**
- * IMPORTANT: ESC/POS Character Encoding
- * 
- * This function generates ESC/POS commands using ASCII encoding.
- * 
- * LIMITATION: ASCII encoding does NOT support:
- * - Amharic script (ኣ, ብ, ሰ, etc.)
- * - Extended Unicode characters
- * - Special symbols outside ASCII range
- * 
- * For cafes using Amharic or other non-ASCII languages:
- * 1. Ensure thermal printer supports Code Page 1252 or UTF-8
- * 2. Update this function to use appropriate character encoding
- * 3. Test with actual printer to verify correct rendering
- * 4. Consider using printer-specific character set commands
- * 
- * Example for UTF-8 support:
- *   commands.push(0x1b, 0x74, 0x10); // Select character code table 16 (UTF-8)
- * 
- * PRINTED Status Semantics:
+ * Non-ASCII text is rasterized with the bundled Noto Sans Ethiopic font. This
+ * avoids dependence on the printer's installed character tables; the printer
+ * must accept GS v 0 raster bit images. PRINTED Status Semantics:
  * - PRINTED means: "Successfully submitted to Windows spooler" (for Windows agents)
  * - PRINTED means: "Successfully sent to TCP printer" (for TCP transport)
  * - PRINTED does NOT guarantee physical paper was printed
@@ -111,30 +101,53 @@ export function invalidatePrinterCache(): void {
  */
 /** ESC/POS printers only render the character table they are set to. */
 function ascii(text: string): string {
-  return text.replace(/[^\x20-\x7e]/g, '?');
+  return sanitizePrintText(text).replace(/[^\x20-\x7e]/g, '?');
 }
 
 const MAX_ESC_POS_PAYLOAD_BYTES = 64 * 1024;
 const MAX_ESC_POS_LINES = 200;
 const MAX_ESC_POS_ITEMS = 100;
 const TRUNCATION_LINE = '... (truncated)';
+type EscPosTextAlign = 'left' | 'center' | 'right';
 
 function printPayloadLimitExceeded(commands: number[]): boolean {
   if (commands.length > MAX_ESC_POS_PAYLOAD_BYTES) return true;
-  let lines = 0;
-  for (const byte of commands) {
-    if (byte === 0x0a && ++lines > MAX_ESC_POS_LINES) return true;
+  return countPrintedLines(Buffer.from(commands)) > MAX_ESC_POS_LINES;
+}
+
+function printedLineBoundaries(payload: Buffer): number[] {
+  const boundaries: number[] = [];
+  for (let index = 0; index < payload.length;) {
+    if (
+      payload[index] === 0x1d &&
+      payload[index + 1] === 0x76 &&
+      payload[index + 2] === 0x30 &&
+      index + 8 <= payload.length
+    ) {
+      const widthBytes = payload[index + 4] + payload[index + 5] * 256;
+      const heightDots = payload[index + 6] + payload[index + 7] * 256;
+      const rasterEnd = index + 8 + widthBytes * heightDots;
+      if (rasterEnd <= payload.length) {
+        boundaries.push(rasterEnd);
+        index = rasterEnd;
+        continue;
+      }
+    }
+    if (payload[index] === 0x0a) boundaries.push(index + 1);
+    index += 1;
   }
-  return false;
+  return boundaries;
+}
+
+function countPrintedLines(payload: Buffer): number {
+  return printedLineBoundaries(payload).length;
 }
 
 /** Keep only complete printed lines, then reset printer state and show the cutoff. */
 function capEscPosPayload(commands: number[]): Buffer {
   const payload = Buffer.from(commands);
-  let lines = 0;
-  for (const byte of payload) {
-    if (byte === 0x0a) lines += 1;
-  }
+  const boundaries = printedLineBoundaries(payload);
+  const lines = boundaries.length;
   if (payload.length <= MAX_ESC_POS_PAYLOAD_BYTES && lines <= MAX_ESC_POS_LINES) return payload;
 
   const truncationTail = Buffer.concat([
@@ -144,12 +157,9 @@ function capEscPosPayload(commands: number[]): Buffer {
   ]);
   const prefixLimit = MAX_ESC_POS_PAYLOAD_BYTES - truncationTail.length;
   let prefixLength = 0;
-  let prefixLines = 0;
-  for (let index = 0; index < payload.length; index += 1) {
-    if (payload[index] !== 0x0a) continue;
-    if (prefixLines >= MAX_ESC_POS_LINES - 1 || index + 1 > prefixLimit) break;
-    prefixLines += 1;
-    prefixLength = index + 1;
+  for (const boundary of boundaries.slice(0, MAX_ESC_POS_LINES - 1)) {
+    if (boundary > prefixLimit) break;
+    prefixLength = boundary;
   }
   return Buffer.concat([payload.subarray(0, prefixLength), truncationTail]);
 }
@@ -157,6 +167,22 @@ function capEscPosPayload(commands: number[]): Buffer {
 /** Characters that fit on one line of the configured paper. */
 export function ticketColumns(settings: PrintLayoutSettings): number {
   return settings.paperSize === '58mm' ? 32 : 48;
+}
+
+function appendEscPosLine(
+  commands: number[],
+  text: string,
+  columns: number,
+  alignment: EscPosTextAlign = 'left',
+): void {
+  const safeText = sanitizePrintText(text);
+  if (containsNonAscii(safeText)) {
+    commands.push(...renderEscPosRasterLine(safeText, (columns * 12) as 384 | 576, alignment));
+    return;
+  }
+
+  const output = alignment === 'center' ? centerLine(safeText, columns) : ascii(safeText);
+  commands.push(...Buffer.from(`${output}\n`, 'ascii'));
 }
 
 function centerLine(text: string, columns: number): string {
@@ -174,9 +200,17 @@ function wrapLine(text: string, columns: number): string[] {
     ? text.slice(0, MAX_ESC_POS_PAYLOAD_BYTES)
     : text;
   let truncated = source.length < text.length;
-  const words = ascii(source).trim().split(/\s+/).filter(Boolean);
+  const safeSource = sanitizePrintText(source);
   const lines: string[] = [];
   const maxContentLines = MAX_ESC_POS_LINES - 1;
+
+  if (containsNonAscii(safeSource)) {
+    const wrapped = wrapRasterText(safeSource, columns * 12, maxContentLines);
+    if (wrapped.truncated || truncated) wrapped.lines.push(TRUNCATION_LINE);
+    return wrapped.lines;
+  }
+
+  const words = ascii(safeSource).trim().split(/\s+/).filter(Boolean);
   let current = '';
 
   const pushLine = (line: string): boolean => {
@@ -217,7 +251,7 @@ export function buildEscPosKitchenTicket(
     tableNumber: string;
     waiterName?: string;
     createdAt: Date | string;
-    items: Array<{ name: string; quantity: number; notes?: string }>;
+    items: Array<{ name: string; nameAmharic?: string | null; quantity: number; notes?: string }>;
   },
   settings: PrintLayoutSettings = DEFAULT_PRINT_LAYOUT_SETTINGS,
 ): Buffer {
@@ -231,7 +265,8 @@ export function buildEscPosKitchenTicket(
     commands.push(0x1b, 0x61, 0x01); // centre
     commands.push(0x1b, 0x45, 0x01); // bold
     for (const line of wrapLine(settings.businessName.toUpperCase(), columns)) {
-      commands.push(...Buffer.from(`${centerLine(line, columns)}\n`, 'ascii'));
+      appendEscPosLine(commands, line, columns, 'center');
+      if (printPayloadLimitExceeded(commands)) break;
     }
     commands.push(0x1b, 0x45, 0x00);
     commands.push(...Buffer.from(`${divider}\n`, 'ascii'));
@@ -239,16 +274,16 @@ export function buildEscPosKitchenTicket(
 
   // Keep the metadata order in step with the kitchen-ticket preview.
   if (settings.showReceiptNumber) {
-    commands.push(...Buffer.from(`Order Ref: ${order.clientOrderId.slice(0, 8)}\n`, 'ascii'));
+    appendEscPosLine(commands, `Order Ref: ${order.clientOrderId.slice(0, 8)}`, columns);
   }
   if (settings.showCashierName) {
-    commands.push(...Buffer.from(`Waiter: ${ascii((order.waiterName || 'Staff').slice(0, columns - 8))}\n`, 'ascii'));
+    appendEscPosLine(commands, `Waiter: ${(order.waiterName || 'Staff').slice(0, columns - 8)}`, columns);
   }
   if (settings.showDateTime) {
     const formattedDate = printDateTime(order.createdAt);
-    commands.push(...Buffer.from(`Date: ${formattedDate}\n`, 'ascii'));
+    appendEscPosLine(commands, `Date: ${formattedDate}`, columns);
   }
-  commands.push(...Buffer.from(`Table: #${ascii(order.tableNumber.slice(0, columns - 8))}\n`, 'ascii'));
+  appendEscPosLine(commands, `Table: #${order.tableNumber.slice(0, columns - 8)}`, columns);
   commands.push(...Buffer.from(`${divider}\n`, 'ascii'));
 
   commands.push(0x1b, 0x61, 0x01);
@@ -265,17 +300,21 @@ export function buildEscPosKitchenTicket(
   commands.push(...Buffer.from(`${'ITEMS'.padEnd(nameWidth, ' ')}QTY\n`, 'ascii'));
   commands.push(0x1b, 0x45, 0x00);
   const itemCount = Math.min(order.items.length, MAX_ESC_POS_ITEMS);
-  for (let index = 0; index < itemCount; index += 1) {
+  itemLoop: for (let index = 0; index < itemCount; index += 1) {
     const item = order.items[index];
-    const nameLines = wrapLine(item.name, nameWidth);
+    const displayName = item.nameAmharic?.trim() || item.name;
+    const nameLines = wrapLine(displayName, nameWidth);
     const quantity = String(item.quantity).slice(-quantityWidth).padStart(quantityWidth, ' ');
-    commands.push(...Buffer.from(`${(nameLines[0] || '').padEnd(nameWidth, ' ')}${quantity}\n`, 'ascii'));
+    appendEscPosLine(commands, `${(nameLines[0] || '').padEnd(nameWidth, ' ')}${quantity}`, columns);
     for (const line of nameLines.slice(1)) {
-      commands.push(...Buffer.from(`${line}\n`, 'ascii'));
+      appendEscPosLine(commands, line, columns);
+      if (printPayloadLimitExceeded(commands)) break itemLoop;
     }
+    if (printPayloadLimitExceeded(commands)) break;
     if (item.notes && item.notes.trim()) {
       for (const line of wrapLine(`  -> Note: ${item.notes}`, columns)) {
-        commands.push(...Buffer.from(`${line}\n`, 'ascii'));
+        appendEscPosLine(commands, line, columns);
+        if (printPayloadLimitExceeded(commands)) break itemLoop;
       }
     }
     if (printPayloadLimitExceeded(commands)) break;
@@ -313,7 +352,7 @@ export function buildEscPosCustomerReceipt(
   order: {
     clientOrderId: string;
     createdAt: Date | string;
-    items: Array<{ name: string; quantity: number; unitPrice: number }>;
+    items: Array<{ name: string; nameAmharic?: string | null; quantity: number; unitPrice: number }>;
     totalAmount: number;
   },
   payment: { method: string; amountPaid: number; cashierName: string; paidAt: Date | string },
@@ -323,7 +362,10 @@ export function buildEscPosCustomerReceipt(
   const divider = '-'.repeat(columns);
   const commands: number[] = [0x1b, 0x40, 0x1b, 0x61, 0x01];
   const centered = (value: string) => {
-    for (const line of wrapLine(value, columns)) commands.push(...Buffer.from(`${centerLine(line, columns)}\n`, 'ascii'));
+    for (const line of wrapLine(value, columns)) {
+      appendEscPosLine(commands, line, columns, 'center');
+      if (printPayloadLimitExceeded(commands)) break;
+    }
   };
 
   if (settings.showBusinessName && settings.businessName.trim()) {
@@ -342,11 +384,11 @@ export function buildEscPosCustomerReceipt(
   ) commands.push(...Buffer.from(`${divider}\n`, 'ascii'));
 
   commands.push(0x1b, 0x61, 0x00);
-  if (settings.showReceiptNumber) commands.push(...Buffer.from(`Receipt #: ${order.clientOrderId.slice(0, 8)}\n`, 'ascii'));
-  if (settings.showCashierName) commands.push(...Buffer.from(`Cashier: ${ascii(payment.cashierName.slice(0, columns - 9))}\n`, 'ascii'));
+  if (settings.showReceiptNumber) appendEscPosLine(commands, `Receipt #: ${order.clientOrderId.slice(0, 8)}`, columns);
+  if (settings.showCashierName) appendEscPosLine(commands, `Cashier: ${payment.cashierName.slice(0, columns - 9)}`, columns);
   if (settings.showDateTime) {
     const date = printDateTime(payment.paidAt);
-    commands.push(...Buffer.from(`Date: ${date}\n`, 'ascii'));
+    appendEscPosLine(commands, `Date: ${date}`, columns);
   }
   commands.push(...Buffer.from(`${divider}\n`, 'ascii'));
 
@@ -357,13 +399,16 @@ export function buildEscPosCustomerReceipt(
   commands.push(...Buffer.from(`${'ITEMS'.padEnd(nameWidth)}${'QTY'.padStart(qtyWidth)}${'PRICE'.padStart(priceWidth)}\n`, 'ascii'));
   commands.push(0x1b, 0x45, 0x00);
   const itemCount = Math.min(order.items.length, MAX_ESC_POS_ITEMS);
-  for (let index = 0; index < itemCount; index += 1) {
+  itemLoop: for (let index = 0; index < itemCount; index += 1) {
     const item = order.items[index];
-    const nameLines = wrapLine(item.name, nameWidth);
+    const nameLines = wrapLine(item.nameAmharic?.trim() || item.name, nameWidth);
     const quantity = String(item.quantity).slice(-qtyWidth).padStart(qtyWidth);
     const price = receiptMoney(item.unitPrice).padStart(priceWidth).slice(-priceWidth);
-    commands.push(...Buffer.from(`${(nameLines[0] || '').padEnd(nameWidth)}${quantity}${price}\n`, 'ascii'));
-    for (const line of nameLines.slice(1)) commands.push(...Buffer.from(`${line}\n`, 'ascii'));
+    appendEscPosLine(commands, `${(nameLines[0] || '').padEnd(nameWidth)}${quantity}${price}`, columns);
+    for (const line of nameLines.slice(1)) {
+      appendEscPosLine(commands, line, columns);
+      if (printPayloadLimitExceeded(commands)) break itemLoop;
+    }
     if (printPayloadLimitExceeded(commands)) break;
   }
   if (order.items.length > itemCount) commands.push(...Buffer.from(`${TRUNCATION_LINE}\n`, 'ascii'));
@@ -412,22 +457,19 @@ export function buildEscPosTestSlip(
 
   if (settings.showBusinessName && settings.businessName.trim()) {
     for (const line of wrapLine(settings.businessName, columns)) {
-      commands.push(...Buffer.from(`${centerLine(line, columns)}\n`, 'ascii'));
+      appendEscPosLine(commands, line, columns, 'center');
+      if (printPayloadLimitExceeded(commands)) break;
     }
   }
 
   commands.push(0x1d, 0x21, 0x11);
   commands.push(...Buffer.from(`${centerLine('TEST PRINT', Math.floor(columns / 2))}\n\n`, 'ascii'));
   commands.push(0x1d, 0x21, 0x00);
-  commands.push(
-    ...Buffer.from(
-      `${centerLine(`If you can read this, ${transportLabel} printing is working.`, columns)}\n\n`,
-      'ascii',
-    ),
-  );
+  appendEscPosLine(commands, `If you can read this, ${transportLabel} printing is working.`, columns, 'center');
+  commands.push(0x0a);
 
   commands.push(0x0a, 0x0a, 0x1d, 0x56, 0x42, 0x00);
-  return Buffer.from(commands);
+  return capEscPosPayload(commands);
 }
 
 /**
@@ -571,7 +613,7 @@ export async function enqueueKitchenPrintJob(
     tableNumber: string;
     waiterName?: string;
     createdAt: Date | string;
-    items: Array<{ name: string; quantity: number; notes?: string }>;
+    items: Array<{ name: string; nameAmharic?: string | null; quantity: number; notes?: string }>;
   }
 ) {
   const printers = await getPrinterRegistry();

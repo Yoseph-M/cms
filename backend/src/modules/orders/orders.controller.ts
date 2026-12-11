@@ -72,7 +72,14 @@ export async function createOrder(req: AuthenticatedRequest, res: Response) {
   let computedTotal = 0;
   const inventoryDemand = new Map<string, number>();
   
-  const validatedItems: Array<{ menuItemId: string; name: string; unitPrice: number; quantity: number; notes: string }> = [];
+  const validatedItems: Array<{
+    menuItemId: string;
+    name: string;
+    nameAmharic: string | null;
+    unitPrice: number;
+    quantity: number;
+    notes: string;
+  }> = [];
   for (const item of items) {
     const dbItem = menuItemMap.get(item.menuItemId);
     if (!dbItem) {
@@ -99,6 +106,7 @@ export async function createOrder(req: AuthenticatedRequest, res: Response) {
     validatedItems.push({
       menuItemId: dbItem.id,
       name: dbItem.name,
+      nameAmharic: dbItem.nameAmharic,
       unitPrice,
       quantity: item.quantity,
       notes: item.notes || '',

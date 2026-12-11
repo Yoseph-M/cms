@@ -27,6 +27,7 @@ RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
 COPY --from=builder /app/dist ./dist
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/prisma ./prisma
+COPY --from=builder /app/assets ./assets
 COPY swagger.yaml ./
 COPY package.json ./
 

@@ -58,6 +58,7 @@ export interface MenuItem {
 export interface OrderItem {
   menuItemId: string;
   name: string;
+  nameAmharic?: string | null;
   unitPrice: number;
   quantity: number;
   notes?: string;
