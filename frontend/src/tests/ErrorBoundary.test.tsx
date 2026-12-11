@@ -55,6 +55,21 @@ describe('ErrorBoundary', () => {
     expect(screen.getByRole('button', { name: /Reload Application/i })).toBeInTheDocument();
   });
 
+  it('treats a null useContext dispatcher as a stale dependency graph', () => {
+    window.sessionStorage.setItem('cms:auto-reloaded-at', String(Date.now()));
+
+    render(
+      <ErrorBoundary>
+        <Boom message="Cannot read properties of null (reading 'useContext')" />
+      </ErrorBoundary>,
+    );
+
+    expect(
+      screen.getByText(/Reload to pick up the current version/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reload Application/i })).toBeInTheDocument();
+  });
+
   it('offers an automatic reload when the stale copy has not been retried yet', () => {
     const reload = vi.fn();
     const originalLocation = window.location;

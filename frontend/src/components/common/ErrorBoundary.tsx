@@ -32,6 +32,9 @@ interface State {
 const STALE_BUILD_SIGNATURES = [
   'rendered more hooks than during the previous render',
   'rendered fewer hooks than expected',
+  // A stale Vite optimized-dependency graph can pair a page with a different
+  // React instance than the renderer, leaving the hook dispatcher unset.
+  "cannot read properties of null (reading 'usecontext')",
   'failed to fetch dynamically imported module',
   'importing a module script failed',
   'chunkloaderror',
