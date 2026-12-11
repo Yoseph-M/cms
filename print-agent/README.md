@@ -120,14 +120,14 @@ Download and install **Node.js 18+** from [nodejs.org](https://nodejs.org/)
 
 2. Edit `.env` with a text editor (Notepad, VS Code):
    ```env
-   CMS_API_URL=http://192.168.1.50:5000/api
+   CMS_API_URL=http://192.168.1.50:5001/api
    AGENT_TOKEN=your-64-character-token-from-step-2
    AGENT_NAME=Cashier Computer 1
    STATIONS=kitchen
    ```
 
    **Important:**
-   - Replace `192.168.1.50:5000` with your actual CMS backend URL
+   - Replace `192.168.1.50:5001` with your actual CMS backend URL
    - Paste the token from Step 2
    - Set stations (kitchen, bar, cashier) separated by commas
 
@@ -205,7 +205,7 @@ For production use, configure the agent to start automatically with Windows.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `CMS_API_URL` | ✅ Yes | - | Backend API URL (e.g., `http://192.168.1.50:5000/api`) |
+| `CMS_API_URL` | ✅ Yes | - | Backend API URL (e.g., `http://192.168.1.50:5001/api`) |
 | `AGENT_TOKEN` | ✅ Yes | - | 64-character authentication token from CMS |
 | `AGENT_NAME` | No | `Unknown Agent` | Display name for this agent |
 | `STATIONS` | No | `kitchen` | Comma-separated stations: `kitchen,bar,cashier` |

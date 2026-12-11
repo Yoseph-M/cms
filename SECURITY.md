@@ -21,9 +21,11 @@ Expect acknowledgement within **48 hours** and a fix timeline within **7 days** 
 
 | Control | Implementation |
 |--------|----------------|
-| Password hashing | `bcrypt` (cost factor 12) |
-| PIN hashing | `scrypt` with per-user 32-byte random salt |
-| JWT signing | HS256, `ACCESS_TOKEN_SECRET` & `REFRESH_TOKEN_SECRET` via env |
+| Password hashing | `bcrypt` (cost factor 10) |
+| PIN hashing | Unsalted SHA-256 hex for the 4-digit mobile PIN; comparison is timing-safe, with legacy bcrypt PIN hashes still verified |
+| JWT signing | HS256, `JWT_SECRET` & `JWT_REFRESH_SECRET` via env |
+| Access-token lifetime | 2 hours |
+| Refresh-token lifetime | 7 days |
 | Refresh token storage | Hashed (SHA-256) in MongoDB; revoked on rotation |
 | Refresh token transport | **HttpOnly** cookie; `Secure` + `SameSite` resolved per deployment (see below) |
 | Session revocation | DB-backed token family revocation on reset / logout |

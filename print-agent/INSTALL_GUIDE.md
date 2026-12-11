@@ -102,7 +102,7 @@ Before beginning installation, ensure:
 
    ```env
    # Backend URL (replace with your actual server address)
-   CMS_API_URL=http://192.168.1.50:5000/api
+   CMS_API_URL=http://192.168.1.50:5001/api
    
    # Paste the token from Step 2
    AGENT_TOKEN=your_64_character_token_here
@@ -116,7 +116,7 @@ Before beginning installation, ensure:
    # Log level
    LOG_LEVEL=info
    
-   # Poll interval (5 seconds default, plus up to 1 second of jitter)
+   # Poll interval (5 seconds minimum, plus up to 1 second of jitter)
    POLL_INTERVAL_MS=5000
    
    # Reconnection settings
@@ -125,7 +125,7 @@ Before beginning installation, ensure:
    ```
 
 4. **Important Configuration Notes:**
-   - `CMS_API_URL`: Replace `192.168.1.50:5000` with your actual CMS backend server IP/hostname
+   - `CMS_API_URL`: Replace `192.168.1.50:5001` with your actual CMS backend server IP/hostname
    - `AGENT_TOKEN`: Paste the complete 64-character token (no spaces)
    - `AGENT_NAME`: Should match what you entered in CMS
    - `STATIONS`: Use `kitchen`, `bar`, or `cashier` (or multiple separated by commas)
