@@ -158,6 +158,46 @@ describe('receipt layout settings', () => {
     expect(receipt).toContain('Visit again');
   });
 
+  it.each(['show', 'included'] as const)('omits the tax row when no tax is charged (%s)', (taxDisplay) => {
+    const receipt = text(buildEscPosCustomerReceipt(
+      {
+        clientOrderId: '123e4567-e89b-12d3-a456-426614174000',
+        createdAt: new Date('2026-09-05T08:45:00.000Z'),
+        items: [{ name: 'Coffee', quantity: 1, unitPrice: 100 }],
+        totalAmount: 100,
+      },
+      { method: 'CASH', amountPaid: 100, cashierName: 'Alemu', paidAt: new Date('2026-09-05T08:45:00.000Z') },
+      settings({ taxDisplay }),
+    ));
+
+    expect(receipt).not.toContain('Tax');
+    expect(receipt).toContain('Total');
+  });
+
+  it.each(['58mm', '80mm'] as const)('keeps oversized prices inside the %s quantity and price columns', (paperSize) => {
+    const receipt = text(buildEscPosCustomerReceipt(
+      {
+        clientOrderId: '123e4567-e89b-12d3-a456-426614174000',
+        createdAt: new Date('2026-09-05T08:45:00.000Z'),
+        items: [{ name: 'Coffee', quantity: 2, unitPrice: 12_345_678_901 }],
+        totalAmount: 24_691_357_802,
+      },
+      { method: 'CASH', amountPaid: 24_691_357_802, cashierName: 'Alemu', paidAt: new Date('2026-09-05T08:45:00.000Z') },
+      settings({ paperSize, taxDisplay: 'hide' }),
+    ));
+
+    const itemLine = receipt.split('\n').find((line) => line.includes('Coffee'));
+    const itemRow = itemLine?.slice(itemLine.indexOf('Coffee'));
+    const columns = paperSize === '58mm' ? 32 : 48;
+    const priceWidth = paperSize === '58mm' ? 12 : 15;
+    const nameWidth = columns - 4 - priceWidth;
+
+    expect(itemRow).toBeDefined();
+    expect(itemRow).toHaveLength(columns);
+    expect(itemRow!.slice(nameWidth, nameWidth + 4)).toBe('   2');
+    expect(itemRow!.slice(-priceWidth).trim()).toBe('12.3B ETB');
+  });
+
   it('uses kitchen ticket business settings on the Test Print slip', () => {
     const slip = text(
       buildEscPosTestSlip(

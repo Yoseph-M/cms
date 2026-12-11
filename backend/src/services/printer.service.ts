@@ -340,6 +340,22 @@ function receiptMoney(amount: number): string {
   return `${formatted} ETB`;
 }
 
+function receiptPrice(amount: number, width: number): string {
+  const exact = receiptMoney(amount);
+  if (exact.length <= width) return exact.padStart(width, ' ');
+
+  const compact = `${new Intl.NumberFormat('en-US', {
+    notation: 'compact',
+    maximumSignificantDigits: 3,
+  }).format(Math.round(amount))} ETB`;
+  if (compact.length <= width) return compact.padStart(width, ' ');
+
+  // Keep the leading significant digits visible if even compact notation is
+  // too long for a narrow printer's fixed-width price column.
+  const marker = '.'.repeat(Math.min(3, width));
+  return `${compact.slice(0, Math.max(0, width - marker.length))}${marker}`;
+}
+
 function printDateTime(value: Date | string): string {
   const date = new Date(value);
   const datePart = date.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
@@ -403,7 +419,7 @@ export function buildEscPosCustomerReceipt(
     const item = order.items[index];
     const nameLines = wrapLine(item.nameAmharic?.trim() || item.name, nameWidth);
     const quantity = String(item.quantity).slice(-qtyWidth).padStart(qtyWidth);
-    const price = receiptMoney(item.unitPrice).padStart(priceWidth).slice(-priceWidth);
+    const price = receiptPrice(item.unitPrice, priceWidth);
     appendEscPosLine(commands, `${(nameLines[0] || '').padEnd(nameWidth)}${quantity}${price}`, columns);
     for (const line of nameLines.slice(1)) {
       appendEscPosLine(commands, line, columns);
@@ -422,8 +438,8 @@ export function buildEscPosCustomerReceipt(
   commands.push(...Buffer.from(`${divider}\n`, 'ascii'));
   if (settings.taxDisplay === 'show') {
     row('Subtotal', receiptMoney(subtotal));
-    row('Tax', receiptMoney(tax));
-  } else if (settings.taxDisplay === 'included') {
+    if (tax !== 0) row('Tax', receiptMoney(tax));
+  } else if (settings.taxDisplay === 'included' && tax !== 0) {
     row('Tax included', receiptMoney(tax));
   }
   commands.push(0x1b, 0x45, 0x01);
