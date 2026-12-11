@@ -482,9 +482,11 @@ export async function notifyKitchenPrintFailure(
   order: { id: string; tableNumber?: string | null },
   reason: string,
   deviceLabel?: string | null,
+  kind: 'KITCHEN_TICKET' | 'RECEIPT' = PrintJobKind.KITCHEN_TICKET,
 ) {
   const tableText = order.tableNumber ? `Table ${order.tableNumber}` : 'A takeout order';
-  const message = `${tableText}: the kitchen ticket did not print, because ${humanizePrintReason(reason)}. Tap Reprint on the Tickets page.`;
+  const printedItem = kind === PrintJobKind.RECEIPT ? 'receipt' : 'kitchen ticket';
+  const message = `${tableText}: the ${printedItem} did not print, because ${humanizePrintReason(reason)}. Tap Reprint on the Tickets page.`;
 
   try {
     await createNotification({
@@ -501,6 +503,7 @@ export async function notifyKitchenPrintFailure(
     station: 'kitchen',
     device: deviceLabel ?? '',
     orderId: order.id,
+    kind,
     failedAt: new Date().toISOString(),
     // Carry the cause so the cashier's banner can name it, not just say that
     // something failed.

@@ -7,12 +7,13 @@
 import request from 'supertest';
 import { app } from '../src/app';
 import { prisma } from '../src/services/prisma.service';
-import { Role, OrderStatus, PrintJobStatus, PrintTransport } from '@prisma/client';
+import { Role, OrderStatus, PrintJobKind, PrintJobStatus, PrintTransport } from '@prisma/client';
 import crypto from 'crypto';
 import { hashPassword } from '../src/utils/security';
 import { cleanDb } from './helpers';
 import { printDispatchService } from '../src/services/print-dispatch.service';
 import { printJobRecoveryService } from '../src/services/print-job-recovery.service';
+import * as socketService from '../src/services/socket.service';
 
 // Simple helper to create test users. Accounts log in with a username.
 async function createTestUser(role: Role, phone?: string) {
@@ -54,7 +55,15 @@ async function createTestMenuItem(data: { name: string; price: number }) {
 // (USB/Bluetooth), so the claim-path tests create their jobs explicitly.
 async function createTestPrintJob(
   orderId: string,
-  overrides: { station?: string; transport?: PrintTransport; status?: PrintJobStatus } = {},
+  overrides: {
+    station?: string;
+    transport?: PrintTransport;
+    status?: PrintJobStatus;
+    kind?: PrintJobKind;
+    attempts?: number;
+    maxAttempts?: number;
+    queuedAt?: Date | null;
+  } = {},
 ) {
   return prisma.printJob.create({
     data: {
@@ -63,7 +72,10 @@ async function createTestPrintJob(
       transport: overrides.transport || PrintTransport.USB,
       payloadBase64: Buffer.from('test ticket').toString('base64'),
       status: overrides.status || PrintJobStatus.QUEUED,
-      queuedAt: new Date(),
+      ...(overrides.kind ? { kind: overrides.kind } : {}),
+      ...(overrides.attempts !== undefined ? { attempts: overrides.attempts } : {}),
+      ...(overrides.maxAttempts !== undefined ? { maxAttempts: overrides.maxAttempts } : {}),
+      queuedAt: overrides.queuedAt === undefined ? new Date() : overrides.queuedAt,
     },
   });
 }
@@ -437,6 +449,8 @@ describe('Print Jobs and Print Agents', () => {
       const job = await createTestPrintJob(order.id, {
         station: 'kitchen',
         transport: PrintTransport.USB,
+        kind: PrintJobKind.KITCHEN_TICKET,
+        maxAttempts: 1,
       });
       failedJobId = job.id;
 
@@ -457,34 +471,21 @@ describe('Print Jobs and Print Agents', () => {
       // The agent reports "Printer offline"; staff should read the cause, not
       // the agent's log line.
       expect(job!.lastError).toBe('The printer is not reachable.');
+      expect(job!.status).toBe(PrintJobStatus.FAILED);
     });
 
-    it('should allow Owner to retry failed job', async () => {
-      const res = await request(app)
+    it('should reject retry once the configured attempt limit is exhausted', async () => {
+      await request(app)
         .post(`/api/print-jobs/${failedJobId}/retry`)
         .set('Authorization', `Bearer ${ownerToken}`)
-        .expect(200);
-
-      expect(res.body.status).toBe(PrintJobStatus.QUEUED);
-      expect(res.body.lastError).toBeNull();
-      expect(res.body.claimedById).toBeNull();
+        .expect(400);
     });
 
-    it('should allow Manager to retry failed job', async () => {
-      // Fail it again
-      await request(app)
-        .post(`/api/print-jobs/${failedJobId}/claim`)
-        .set('X-Agent-Token', testAgentToken);
-
-      await request(app)
-        .post(`/api/print-jobs/${failedJobId}/ack`)
-        .set('X-Agent-Token', testAgentToken)
-        .send({ status: 'FAILED', error: 'Still offline' });
-
+    it('should reject exhausted retry attempts for a Manager too', async () => {
       await request(app)
         .post(`/api/print-jobs/${failedJobId}/retry`)
         .set('Authorization', `Bearer ${managerToken}`)
-        .expect(200);
+        .expect(400);
     });
 
     it('should prevent Cashier from retrying jobs', async () => {
@@ -505,6 +506,116 @@ describe('Print Jobs and Print Agents', () => {
         .post(`/api/print-jobs/${failedJobId}/retry`)
         .set('Authorization', `Bearer ${ownerToken}`)
         .expect(400);
+    });
+  });
+
+  describe('Agent failure retry policy', () => {
+    it('requeues explicit failures with backoff, then notifies once at the attempt limit', async () => {
+      const order = await createTestOrder({ items: [] });
+      const job = await createTestPrintJob(order.id, {
+        kind: PrintJobKind.KITCHEN_TICKET,
+        maxAttempts: 3,
+      });
+      const emitSpy = jest.spyOn(socketService, 'emitToLiveOrders');
+
+      try {
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+          const claim = await request(app)
+            .post(`/api/print-jobs/${job.id}/claim`)
+            .set('X-Agent-Token', testAgentToken)
+            .expect(200);
+          expect(claim.body.attempts).toBe(attempt);
+
+          await request(app)
+            .post(`/api/print-jobs/${job.id}/ack`)
+            .set('X-Agent-Token', testAgentToken)
+            .send({ status: 'FAILED', error: 'Printer offline' })
+            .expect(200);
+
+          const saved = await prisma.printJob.findUnique({ where: { id: job.id } });
+          expect(saved!.lastError).toBe('The printer is not reachable.');
+          expect(saved!.lastAttemptAt).not.toBeNull();
+
+          const updatedEvent = emitSpy.mock.calls
+            .filter(([event, payload]) => event === 'printJob:updated' && payload.jobId === job.id)
+            .pop();
+          expect(updatedEvent?.[1]).toMatchObject({
+            jobId: job.id,
+            orderId: order.id,
+            kind: PrintJobKind.KITCHEN_TICKET,
+            status: attempt < 3 ? PrintJobStatus.QUEUED : PrintJobStatus.FAILED,
+          });
+
+          if (attempt < 3) {
+            expect(saved!.status).toBe(PrintJobStatus.QUEUED);
+            expect(saved!.claimedById).toBeNull();
+            expect(saved!.claimedAt).toBeNull();
+            expect(saved!.queuedAt!.getTime()).toBeGreaterThan(saved!.lastAttemptAt!.getTime());
+            expect(saved!.queuedAt!.getTime() - saved!.lastAttemptAt!.getTime()).toBeGreaterThanOrEqual(4_900);
+
+            const queuedEvent = emitSpy.mock.calls
+              .filter(([event, payload]) => event === 'printJob:queued' && payload.printJobId === job.id)
+              .pop();
+            expect(queuedEvent?.[1]).toMatchObject({ orderId: order.id, kind: PrintJobKind.KITCHEN_TICKET });
+
+            expect(await prisma.notification.count({ where: { relatedId: order.id, type: 'PRINTER_FAILURE' } })).toBe(0);
+            // Hold the job in its backoff window even if the integration test is slow.
+            await prisma.printJob.update({ where: { id: job.id }, data: { queuedAt: new Date(Date.now() + 60_000) } });
+            await request(app)
+              .post(`/api/print-jobs/${job.id}/claim`)
+              .set('X-Agent-Token', testAgentToken)
+              .expect(409);
+            await prisma.printJob.update({ where: { id: job.id }, data: { queuedAt: new Date(Date.now() - 1_000) } });
+          } else {
+            expect(saved!.status).toBe(PrintJobStatus.FAILED);
+            const failures = await prisma.notification.findMany({ where: { relatedId: order.id, type: 'PRINTER_FAILURE' } });
+            expect(failures).toHaveLength(1);
+            expect(failures[0].message).toContain('kitchen ticket');
+
+            const duplicateAck = await request(app)
+              .post(`/api/print-jobs/${job.id}/ack`)
+              .set('X-Agent-Token', testAgentToken)
+              .send({ status: 'FAILED', error: 'Printer offline' })
+              .expect(200);
+            expect(duplicateAck.body.idempotent).toBe(true);
+            expect(await prisma.notification.count({ where: { relatedId: order.id, type: 'PRINTER_FAILURE' } })).toBe(1);
+          }
+        }
+      } finally {
+        emitSpy.mockRestore();
+      }
+    });
+
+    it('describes terminal receipt failures as receipt failures in the event and notification', async () => {
+      const order = await createTestOrder({ items: [] });
+      const job = await createTestPrintJob(order.id, {
+        kind: PrintJobKind.RECEIPT,
+        maxAttempts: 1,
+      });
+      const emitSpy = jest.spyOn(socketService, 'emitToLiveOrders');
+
+      try {
+        await request(app)
+          .post(`/api/print-jobs/${job.id}/claim`)
+          .set('X-Agent-Token', testAgentToken)
+          .expect(200);
+        await request(app)
+          .post(`/api/print-jobs/${job.id}/ack`)
+          .set('X-Agent-Token', testAgentToken)
+          .send({ status: 'FAILED', error: 'Paper jam' })
+          .expect(200);
+
+        const updatedEvent = emitSpy.mock.calls
+          .filter(([event, payload]) => event === 'printJob:updated' && payload.jobId === job.id)
+          .pop();
+        expect(updatedEvent?.[1]).toMatchObject({ orderId: order.id, kind: PrintJobKind.RECEIPT, status: PrintJobStatus.FAILED });
+        const failures = await prisma.notification.findMany({ where: { relatedId: order.id, type: 'PRINTER_FAILURE' } });
+        expect(failures).toHaveLength(1);
+        expect(failures[0].message).toContain('receipt');
+        expect(failures[0].message).not.toContain('kitchen ticket');
+      } finally {
+        emitSpy.mockRestore();
+      }
     });
   });
 

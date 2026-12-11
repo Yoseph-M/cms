@@ -773,7 +773,7 @@ model PrintJob {
   claimedAt     DateTime?      // When job was claimed (for lease tracking)
   claimedByUserId String?
   claimedByClientId String?
-  lastAttemptAt DateTime?      // Last server-side dispatch attempt (NETWORK transport)
+  lastAttemptAt DateTime?      // Last print attempt; also anchors retry backoff
   queuedAt      DateTime?
   printedAt     DateTime?
   createdAt     DateTime       @default(now())

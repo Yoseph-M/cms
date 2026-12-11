@@ -92,6 +92,6 @@ export async function queueOrderReprint(
     targetId: orderId,
     details: { printJobId: job.id, station: job.station, transport: job.transport, kind, forceCancelled: force && order.status === 'CANCELLED' },
   });
-  emitToLiveOrders('printJob:queued', { printJobId: job.id, orderId, station: job.station });
+  emitToLiveOrders('printJob:queued', { printJobId: job.id, orderId, station: job.station, kind });
   return { status: 201 as const, job, deduplicated: false };
 }

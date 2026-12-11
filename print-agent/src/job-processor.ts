@@ -20,18 +20,6 @@ export async function processPrintJob(
     maxAttempts 
   }, 'Processing print job');
 
-  // Decode the ESC/POS payload
-  let rawData: Buffer;
-  try {
-    rawData = Buffer.from(payloadBase64, 'base64');
-    logger.debug({ jobId: id, dataSize: rawData.length }, 'Decoded print payload');
-  } catch (err) {
-    const error = 'Failed to decode base64 payload';
-    logger.error({ jobId: id, err }, error);
-    await apiClient.ackJob(id, 'FAILED', error);
-    return;
-  }
-
   // Attempt to print
   try {
     // Claim the job first
@@ -41,6 +29,23 @@ export async function processPrintJob(
       logger.warn({ jobId: id }, 'Job was claimed by another agent, skipping');
       return;
     }
+
+    const maxPayloadBytes = 1024 * 1024;
+    const maxBase64Characters = Math.ceil(maxPayloadBytes / 3) * 4;
+    if (typeof payloadBase64 !== 'string' || payloadBase64.length === 0 || payloadBase64.length > maxBase64Characters) {
+      const error = 'Print payload must be between 1 byte and 1 MB';
+      logger.error({ jobId: id, encodedLength: payloadBase64?.length ?? 0 }, error);
+      await apiClient.ackJob(id, 'FAILED', error);
+      return;
+    }
+    const rawData = Buffer.from(payloadBase64, 'base64');
+    if (rawData.length === 0 || rawData.length > maxPayloadBytes) {
+      const error = 'Print payload must be between 1 byte and 1 MB';
+      logger.error({ jobId: id, dataSize: rawData.length }, error);
+      await apiClient.ackJob(id, 'FAILED', error);
+      return;
+    }
+    logger.debug({ jobId: id, dataSize: rawData.length }, 'Decoded print payload');
 
     if (!printerName) {
       const error = 'No printer name configured for this station';

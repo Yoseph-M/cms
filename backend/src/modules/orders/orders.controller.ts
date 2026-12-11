@@ -6,7 +6,7 @@ import {
   enqueueKitchenPrintJob,
   notifyKitchenPrintFailure,
 } from '../../services/printer.service';
-import { OrderStatus, PaymentMethod, Role } from '@prisma/client';
+import { OrderStatus, PaymentMethod, PrintJobKind, Role } from '@prisma/client';
 import { executeInTransaction, executeInCriticalTransaction } from '../../utils/transaction';
 import { restoreCancelledOrderStock } from '../../services/inventory.service';
 import { canTransition } from '../../utils/orderStateMachine';
@@ -253,11 +253,13 @@ export async function getOrders(req: AuthenticatedRequest, res: Response) {
         // Newest kitchen ticket per order — lets the Tickets page show whether
         // the ticket actually reached paper (queued / printed / failed).
         printJobs: {
+          where: { OR: [{ kind: PrintJobKind.KITCHEN_TICKET }, { kind: null }] },
           orderBy: { createdAt: 'desc' },
           take: 1,
           select: {
             id: true,
             station: true,
+            kind: true,
             status: true,
             attempts: true,
             maxAttempts: true,

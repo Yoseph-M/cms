@@ -4,6 +4,8 @@ import { execFileSync } from 'child_process';
 
 // Windows uses the native spooler binding. macOS/Linux use CUPS commands.
 let printerModule: any = null;
+const PRINTER_DISCOVERY_CACHE_MS = 10_000;
+let printerDiscoveryCache: { discoveredAt: number; printers: LocalPrinter[] } | null = null;
 
 if (process.platform === 'win32') {
   try {
@@ -17,7 +19,7 @@ if (process.platform === 'win32') {
 /**
  * Discover printers installed in the local operating system's print queue.
  */
-export function discoverLocalPrinters(): LocalPrinter[] {
+function discoverLocalPrintersNow(): LocalPrinter[] {
   try {
     if (process.platform === 'win32') {
       if (!printerModule) return [];
@@ -54,6 +56,17 @@ export function discoverLocalPrinters(): LocalPrinter[] {
       logger.error({ err }, 'Failed to discover local printers');
     return [];
   }
+}
+
+/** Cache OS discovery so each job does not spawn `lpstat` or query the spooler. */
+export function discoverLocalPrinters(): LocalPrinter[] {
+  const now = Date.now();
+  if (printerDiscoveryCache && now - printerDiscoveryCache.discoveredAt < PRINTER_DISCOVERY_CACHE_MS) {
+    return printerDiscoveryCache.printers;
+  }
+  const printers = discoverLocalPrintersNow();
+  printerDiscoveryCache = { discoveredAt: now, printers };
+  return printers;
 }
 
 /**

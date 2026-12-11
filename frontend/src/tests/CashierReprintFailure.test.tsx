@@ -114,7 +114,7 @@ const renderPage = () =>
   );
 
 /** Reprint the visible ticket, then report whatever the printer did. */
-const reprintAndFail = async (event: 'printJob:failed' | 'printJob:updated') => {
+const reprintAndFail = async (event: 'printJob:failed' | 'printJob:updated', kind?: 'KITCHEN_TICKET' | 'RECEIPT') => {
   renderPage();
   expect(await screen.findByText('Table 3')).toBeInTheDocument();
 
@@ -128,8 +128,8 @@ const reprintAndFail = async (event: 'printJob:failed' | 'printJob:updated') => 
     socket.emit(
       event,
       event === 'printJob:failed'
-        ? { jobId: 'job-1', orderId: 'o1', station: 'kitchen', error: 'The printer is out of paper.' }
-        : { jobId: 'job-1', status: 'FAILED', error: 'The printer is out of paper.' },
+        ? { jobId: 'job-1', orderId: 'o1', station: 'kitchen', kind, error: 'The printer is out of paper.' }
+        : { jobId: 'job-1', orderId: 'o1', status: 'FAILED', kind, error: 'The printer is out of paper.' },
     );
   });
 };
@@ -197,14 +197,54 @@ describe('cashier reprint failures', () => {
         station: 'kitchen',
         device: 'aVlOPQZUafrbP8z29wXfYQ==',
         orderId: 'o1',
+        kind: 'KITCHEN_TICKET',
+        failedAt: new Date().toISOString(),
+        error: 'The printer is out of paper.',
+      });
+    });
+
+    expect(await screen.findByText("A kitchen ticket didn't print.")).toBeInTheDocument();
+    expect(screen.getByText('Check that the kitchen printer is on and connected, then try again.')).toBeInTheDocument();
+    expect(screen.queryByText(/aVlOPQZUafrbP8z29wXfYQ==|The printer is out of paper/)).not.toBeInTheDocument();
+  });
+
+  it('uses receipt wording for receipt failures', async () => {
+    renderPage();
+    expect(await screen.findByText('Table 3')).toBeInTheDocument();
+
+    await act(async () => {
+      socket.emit('printer:failed', {
+        station: 'kitchen',
+        orderId: 'o1',
+        kind: 'RECEIPT',
         failedAt: new Date().toISOString(),
         error: 'The printer is out of paper.',
       });
     });
 
     expect(await screen.findByText("A receipt didn't print.")).toBeInTheDocument();
-    expect(screen.getByText('Check that the kitchen printer is on and connected, then try again.')).toBeInTheDocument();
-    expect(screen.queryByText(/aVlOPQZUafrbP8z29wXfYQ==|The printer is out of paper/)).not.toBeInTheDocument();
+    expect(screen.getByText('Check that the receipt printer is on and connected, then try again.')).toBeInTheDocument();
+  });
+
+  it('uses receipt wording in the job failure toast and inline notice', async () => {
+    renderPage();
+    expect(await screen.findByText('Table 3')).toBeInTheDocument();
+
+    await act(async () => {
+      socket.emit('printJob:updated', {
+        jobId: 'job-1',
+        orderId: 'o1',
+        status: 'FAILED',
+        kind: 'RECEIPT',
+      });
+    });
+
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error',
+      title: 'Receipt print failed',
+      message: expect.stringContaining('receipt'),
+    }));
+    expect(await screen.findByText('Receipt print failed')).toBeInTheDocument();
   });
 
   it('clears the failure once the ticket actually prints', async () => {

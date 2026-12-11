@@ -8,7 +8,7 @@ import { useSocketStore } from '../../store/socketStore';
 import { useToastStore } from '../../store/toastStore';
 import { useAuthStore } from '../../store/authStore';
 import { useHeaderStore } from '../../store/headerStore';
-import { Order, PaymentMethod } from '../../types';
+import { Order, PaymentMethod, PrintJobKind } from '../../types';
 import { useSystemSettingQuery } from '../../hooks/useCachedQueries';
 import { formatCurrency } from '../../utils/currency';
 import { extractErrorMessage, extractErrorDetails } from '../../utils/errorHandler';
@@ -321,7 +321,7 @@ export const CashierTicketsPage: React.FC = () => {
    * which tickets the cashier re-sent so a failure can say so, and keep the
    * failed ones on screen until the ticket actually reaches paper. */
   const reprintAttempts = useRef<Map<string, number>>(new Map());
-  const [reprintFailures, setReprintFailures] = useState<Record<string, string>>({});
+  const [reprintFailures, setReprintFailures] = useState<Record<string, { reason: string; kind: 'KITCHEN_TICKET' | 'RECEIPT' }>>({});
 
   /* ── Card refs ── */
   const cardRefs = useRef<Map<string, HTMLDivElement | null>>(new Map());
@@ -390,11 +390,12 @@ export const CashierTicketsPage: React.FC = () => {
    */
   const reprintFailureList = useMemo(
     () =>
-      Object.entries(reprintFailures).map(([id, reason]) => {
+      Object.entries(reprintFailures).map(([id, failure]) => {
         const order = orders.find((o) => o.id === id);
         return {
           id,
-          reason,
+          reason: failure.reason,
+          kind: failure.kind,
           label: order?.tableNumber
             ? t('toasts.tableN', { number: order.tableNumber })
             : t('toasts.takeoutLabel'),
@@ -491,7 +492,7 @@ export const CashierTicketsPage: React.FC = () => {
      * the card badge alone is easy to miss when the ticket has scrolled away.
      * Reported as a toast immediately and kept inline until it prints.
      */
-    const onPrintJobFailed = (payload?: { jobId?: string; orderId?: string; station?: string; error?: string }) => {
+    const onPrintJobFailed = (payload?: { jobId?: string; orderId?: string; station?: string; kind?: PrintJobKind; error?: string }) => {
       void fetchOrdersRef.current(true);
       // Agent acknowledgements carry only the job id; the queue knows which
       // ticket that job belongs to, so the failure can still name its table.
@@ -502,27 +503,32 @@ export const CashierTicketsPage: React.FC = () => {
           : undefined);
       if (!orderId) return;
       const order = ordersRef.current.find((o) => o.id === orderId);
+      const kind = payload?.kind === 'RECEIPT' || order?.latestPrintJob?.kind === 'RECEIPT'
+        ? 'RECEIPT'
+        : 'KITCHEN_TICKET';
       const label = order?.tableNumber
         ? t('toasts.tableN', { number: order.tableNumber })
         : t('toasts.takeoutTicket');
       const attempts = reprintAttempts.current.get(orderId) ?? 0;
       setReprintFailures((prev) => ({
         ...prev,
-        [orderId]: t('errors.printerRejected'),
+        [orderId]: { reason: t('errors.printerRejected'), kind },
       }));
       // Keep driver errors out of the cashier UI; they are not actionable for staff.
       addToast({
         type: 'error',
-        title: attempts > 0 ? t('toasts.reprintFailedAgain') : t('toasts.kitchenTicketFailed'),
+        title: attempts > 0
+          ? t('toasts.reprintFailedAgain')
+          : t(kind === 'RECEIPT' ? 'toasts.receiptFailed' : 'toasts.kitchenTicketFailed'),
         message: attempts > 1
-          ? t('toasts.reprintFailedAgainMsg', { label })
-          : t('toasts.reprintFailedMsg', { label }),
+          ? t(kind === 'RECEIPT' ? 'toasts.receiptReprintFailedAgainMsg' : 'toasts.reprintFailedAgainMsg', { label })
+          : t(kind === 'RECEIPT' ? 'toasts.receiptReprintFailedMsg' : 'toasts.reprintFailedMsg', { label }),
       });
     };
 
     // A kitchen ticket changing state (queued → printed/failed) should refresh
     // the badges on the cards, so the cashier sees what reached paper.
-    const onPrintJobUpdated = (payload?: { jobId?: string; orderId?: string; status?: string; error?: string }) => {
+    const onPrintJobUpdated = (payload?: { jobId?: string; orderId?: string; kind?: PrintJobKind; status?: string; error?: string }) => {
       void fetchOrdersRef.current(true);
       // Agents acknowledge failures through the same event — route those to the
       // reporter so an agent-driven failure is announced too.
@@ -978,15 +984,27 @@ export const CashierTicketsPage: React.FC = () => {
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-bold text-destructive">
-                    {t('tickets.reprintFailedTitle', { defaultValue: 'Kitchen print failed' })}
+                    {t(
+                      reprintFailureList.every((failure) => failure.kind === 'RECEIPT')
+                        ? 'tickets.receiptFailedTitle'
+                        : reprintFailureList.some((failure) => failure.kind === 'RECEIPT')
+                          ? 'tickets.printFailedTitle'
+                          : 'tickets.reprintFailedTitle',
+                      { defaultValue: 'Printer failed' },
+                    )}
                   </p>
                   <p className="mt-0.5 text-[11px] text-destructive/80">
-                    {t('tickets.reprintFailedBody', {
-                      defaultValue: 'These tickets never reached paper. Check the printer is on and loaded, then send them again.',
-                    })}
+                    {t(
+                      reprintFailureList.every((failure) => failure.kind === 'RECEIPT')
+                        ? 'tickets.receiptFailedBody'
+                        : reprintFailureList.some((failure) => failure.kind === 'RECEIPT')
+                          ? 'tickets.printFailedBody'
+                          : 'tickets.reprintFailedBody',
+                      { defaultValue: 'These items never reached paper. Check the printer is on and loaded, then send them again.' },
+                    )}
                   </p>
                   <ul className="mt-2 flex flex-wrap gap-2">
-                    {reprintFailureList.map(({ id, label, reason }) => (
+                    {reprintFailureList.map(({ id, label, reason, kind }) => (
                       <li key={id} className="flex flex-col items-start gap-1">
                         {/* The backend sends a plain sentence naming the cause
                             (out of paper, busy, unreachable). Showing it here
@@ -1001,7 +1019,7 @@ export const CashierTicketsPage: React.FC = () => {
                           className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-white px-2.5 py-1 text-[11px] font-bold text-destructive transition-colors hover:bg-destructive/10"
                         >
                           <RefreshCw className="h-3 w-3" />
-                          {t('tickets.reprintAgain', { label, defaultValue: 'Reprint {{label}}' })}
+                          {t(kind === 'RECEIPT' ? 'tickets.reprintReceiptAgain' : 'tickets.reprintAgain', { label, defaultValue: 'Reprint {{label}}' })}
                         </button>
                       </li>
                     ))}

@@ -159,9 +159,12 @@
     "itemsCount": "{{count}} items",
     "itemsMore": "+{{count}} more — scroll to see all",
     "printerFailure": {
-      "detected_one": "A receipt didn't print.",
-      "detected_other": "{{count}} receipts didn't print.",
-      "action": "Check that the kitchen printer is on and connected, then try again.",
+      "kitchen_one": "A kitchen ticket didn't print.",
+      "kitchen_other": "{{count}} kitchen tickets didn't print.",
+      "receipt_one": "A receipt didn't print.",
+      "receipt_other": "{{count}} receipts didn't print.",
+      "actionKitchen": "Check that the kitchen printer is on and connected, then try again.",
+      "actionReceipt": "Check that the receipt printer is on and connected, then try again.",
       "more": ", +{{count}} more"
     },
     "pad": {

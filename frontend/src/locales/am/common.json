@@ -159,9 +159,12 @@
     "itemsCount": "{{count}} ዕቃዎች",
     "itemsMore": "+{{count}} ተጨማሪ — ሁሉንም ለማየት ወደ ታች ያልቅ",
     "printerFailure": {
-      "detected_one": "አንድ ደረሰኝ አልታተመም።",
-      "detected_other": "{{count}} ደረሰኞች አልታተሙም።",
-      "action": "የኩሽናው አታሚ እንደበራ እና እንደተገናኘ ያረጋግጡ፣ ከዚያ እንደገና ይሞክሩ።",
+      "kitchen_one": "አንድ የኩሽና ቲኬት አልታተመም።",
+      "kitchen_other": "{{count}} የኩሽና ቲኬቶች አልታተሙም።",
+      "receipt_one": "አንድ ደረሰኝ አልታተመም።",
+      "receipt_other": "{{count}} ደረሰኞች አልታተሙም።",
+      "actionKitchen": "የኩሽናው አታሚ እንደበራ እና እንደተገናኘ ያረጋግጡ፣ ከዚያ እንደገና ይሞክሩ።",
+      "actionReceipt": "የደረሰኝ አታሚው እንደበራ እና እንደተገናኘ ያረጋግጡ፣ ከዚያ እንደገና ይሞክሩ።",
       "more": "፣ +{{count}} ተጨማሪ"
     },
     "pad": {

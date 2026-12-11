@@ -7,11 +7,13 @@ export type OrderStatus = 'SUBMITTED' | 'IN_KITCHEN' | 'SERVED' | 'PAID' | 'CANC
 export type PaymentMethod = 'CASH' | 'CARD' | 'MOBILE' | 'NONE';
 
 export type PrintJobStatus = 'QUEUED' | 'PRINTING' | 'PRINTED' | 'FAILED' | 'CANCELLED';
+export type PrintJobKind = 'KITCHEN_TICKET' | 'RECEIPT' | 'TEST';
 
 /** Latest kitchen ticket for an order — what actually reached the printer. */
 export interface OrderPrintJob {
   id: string;
   station: string;
+  kind?: PrintJobKind | null;
   status: PrintJobStatus;
   attempts: number;
   maxAttempts: number;

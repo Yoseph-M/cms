@@ -10,6 +10,7 @@ export interface PrinterFailureEvent {
   ip?: string;
   port?: number;
   orderId?: string;
+  kind?: 'KITCHEN_TICKET' | 'RECEIPT' | 'TEST';
   failedAt: string;
   /** Plain-English cause from the backend, e.g. "The printer is out of paper." */
   error?: string;
@@ -22,6 +23,16 @@ export interface PrinterFailureBannerProps {
 
 export const PrinterFailureBanner: React.FC<PrinterFailureBannerProps> = ({ failures, onDismiss }) => {
   const { t } = useTranslation();
+  const kitchenCount = failures.filter((failure) => failure.kind !== 'RECEIPT' && failure.kind !== 'TEST').length;
+  const receiptCount = failures.filter((failure) => failure.kind === 'RECEIPT').length;
+  const detectedMessages = [
+    kitchenCount > 0 && t(kitchenCount === 1 ? 'cashier.printerFailure.kitchen_one' : 'cashier.printerFailure.kitchen_other', { count: kitchenCount }),
+    receiptCount > 0 && t(receiptCount === 1 ? 'cashier.printerFailure.receipt_one' : 'cashier.printerFailure.receipt_other', { count: receiptCount }),
+  ].filter(Boolean);
+  const actions = [
+    kitchenCount > 0 && t('cashier.printerFailure.actionKitchen'),
+    receiptCount > 0 && t('cashier.printerFailure.actionReceipt'),
+  ].filter(Boolean);
   return (
     <AnimatePresence>
       {failures.length > 0 && (
@@ -35,10 +46,10 @@ export const PrinterFailureBanner: React.FC<PrinterFailureBannerProps> = ({ fail
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-sm truncate">
-              {t('cashier.printerFailure.detected', { count: failures.length })}
+              {detectedMessages.join(' ')}
             </p>
             <p className="truncate text-[11px] opacity-90">
-              {t('cashier.printerFailure.action')}
+              {actions.join(' ')}
               {failures.length > 1 ? ` ${t('cashier.printerFailure.more', { count: failures.length - 1 })}` : ''}
             </p>
           </div>

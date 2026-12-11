@@ -1,13 +1,15 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../../middleware/auth.middleware';
 import { prisma } from '../../services/prisma.service';
-import { PrintJobStatus, Role } from '@prisma/client';
+import { PrintJobKind, PrintJobStatus, Role } from '@prisma/client';
 import { emitToLiveOrders } from '../../services/socket.service';
 import { notifyKitchenPrintFailure, printFailureSentence } from '../../services/printer.service';
 import { recordAudit } from '../../services/audit.service';
 import { logger } from '../../utils/logger';
 import { getPrinterRegistry } from '../../services/printer.service';
 import { queueOrderReprint } from '../../services/print-job-reprint.service';
+
+const AGENT_RETRY_BACKOFF_MS = 5_000;
 
 // Claim a print job (Agent -> Backend)
 export async function claimPrintJob(req: AuthenticatedRequest, res: Response) {
@@ -58,11 +60,13 @@ export async function claimPrintJob(req: AuthenticatedRequest, res: Response) {
       id: jobId,
       status: PrintJobStatus.QUEUED,
       station: agent.station, // Double-check station in atomic update
+      OR: [{ queuedAt: null }, { queuedAt: { lte: new Date() } }],
     },
     data: {
       status: PrintJobStatus.PRINTING,
       claimedById: printAgentId,
       claimedAt: new Date(), // Record claim timestamp for lease tracking
+      lastAttemptAt: new Date(),
       attempts: { increment: 1 },
     },
   });
@@ -162,13 +166,27 @@ export async function ackPrintJob(req: AuthenticatedRequest, res: Response) {
   // staff can act on; the raw error is already in the agent log.
   const plainError = error ? printFailureSentence(error) : null;
 
+  const attemptedAt = new Date();
+  const shouldRequeue = status === 'FAILED' && job.attempts < job.maxAttempts;
+  const retryAt = shouldRequeue ? new Date(attemptedAt.getTime() + AGENT_RETRY_BACKOFF_MS) : null;
   const transition = await prisma.printJob.updateMany({
     where: { id: jobId, status: PrintJobStatus.PRINTING, claimedById: printAgentId },
-    data: {
-      status: updatedStatus,
-      lastError: plainError,
-      printedAt: updatedStatus === PrintJobStatus.PRINTED ? new Date() : null,
-    },
+    data: shouldRequeue
+      ? {
+          status: PrintJobStatus.QUEUED,
+          lastError: plainError,
+          printedAt: null,
+          claimedById: null,
+          claimedAt: null,
+          lastAttemptAt: attemptedAt,
+          queuedAt: retryAt,
+        }
+      : {
+          status: updatedStatus,
+          lastError: plainError,
+          printedAt: updatedStatus === PrintJobStatus.PRINTED ? attemptedAt : null,
+          lastAttemptAt: attemptedAt,
+        },
   });
   if (transition.count !== 1) return res.status(409).json({ error: 'Print job changed before acknowledgement.' });
 
@@ -183,7 +201,42 @@ export async function ackPrintJob(req: AuthenticatedRequest, res: Response) {
     error: error || null
   }, 'Print job acknowledged by agent');
 
-  emitToLiveOrders('printJob:updated', { jobId, orderId: job.orderId, status: updatedStatus, error: plainError ?? undefined });
+  const kind = job.kind ?? PrintJobKind.KITCHEN_TICKET;
+  const visibleStatus = shouldRequeue ? PrintJobStatus.QUEUED : updatedStatus;
+  emitToLiveOrders('printJob:updated', {
+    jobId,
+    orderId: job.orderId,
+    status: visibleStatus,
+    error: plainError ?? undefined,
+    kind,
+  });
+
+  if (shouldRequeue) {
+    emitToLiveOrders('printJob:queued', {
+      printJobId: job.id,
+      orderId: job.orderId,
+      station: job.station,
+      kind,
+      queuedAt: retryAt?.toISOString(),
+    });
+    return res.status(200).json({ success: true });
+  }
+
+  if (updatedStatus === PrintJobStatus.FAILED && job.orderId && kind !== PrintJobKind.TEST) {
+    const order = await prisma.order.findUnique({
+      where: { id: job.orderId },
+      select: { id: true, tableNumber: true },
+    });
+    const deviceLabel = job.printerMacAddress
+      || [job.printerVendorId, job.printerProductId].filter(Boolean).join(':')
+      || null;
+    await notifyKitchenPrintFailure(
+      order ?? { id: job.orderId, tableNumber: null },
+      plainError ?? 'the printer reported a failure',
+      deviceLabel,
+      kind === PrintJobKind.RECEIPT ? PrintJobKind.RECEIPT : PrintJobKind.KITCHEN_TICKET,
+    );
+  }
 
   return res.status(200).json({ success: true });
 }
@@ -207,6 +260,7 @@ export async function getPendingJobs(req: AuthenticatedRequest, res: Response) {
       status: PrintJobStatus.QUEUED,
       station: agent.station, // Enforce agent's assigned station
       transport: { in: ['USB', 'BLUETOOTH'] },
+      OR: [{ queuedAt: null }, { queuedAt: { lte: new Date() } }],
     },
     orderBy: { createdAt: 'asc' },
     take: 50, // Limit batch size to prevent overwhelming agent
@@ -235,6 +289,7 @@ export async function getFrontendPendingJobs(req: AuthenticatedRequest, res: Res
       where: {
         status: PrintJobStatus.QUEUED,
         transport: { in: ['BLUETOOTH', 'USB'] },
+        OR: [{ queuedAt: null }, { queuedAt: { lte: new Date() } }],
       },
       orderBy: { queuedAt: 'asc' },
       take: 20,
@@ -263,7 +318,12 @@ export async function claimFrontendPrintJob(req: AuthenticatedRequest, res: Resp
     return res.status(400).json({ error: 'clientId must be a UUID v4.' });
   }
   const result = await prisma.printJob.updateMany({
-    where: { id: jobId, status: PrintJobStatus.QUEUED, transport: { in: ['USB', 'BLUETOOTH'] } },
+    where: {
+      id: jobId,
+      status: PrintJobStatus.QUEUED,
+      transport: { in: ['USB', 'BLUETOOTH'] },
+      OR: [{ queuedAt: null }, { queuedAt: { lte: new Date() } }],
+    },
     data: {
       status: PrintJobStatus.PRINTING,
       claimedAt: new Date(),
@@ -354,11 +414,17 @@ export async function ackFrontendPrintJob(req: AuthenticatedRequest, res: Respon
 
     await recordAudit({ actorId: userId, actionType: 'FRONTEND_PRINT_ACK', targetType: 'PrintJob', targetId: jobId, details: { status, clientId } });
 
-    emitToLiveOrders('printJob:updated', { jobId, orderId: job.orderId, status: updatedStatus, error: plainError ?? undefined });
+    emitToLiveOrders('printJob:updated', {
+      jobId,
+      orderId: job.orderId,
+      status: updatedStatus,
+      error: plainError ?? undefined,
+      kind: job.kind ?? PrintJobKind.KITCHEN_TICKET,
+    });
 
     // A failed ticket must tell a human: the order stays on the Tickets page,
     // the cashier gets a banner, and Owner/Manager get a notification.
-    if (updatedStatus === PrintJobStatus.FAILED) {
+    if (updatedStatus === PrintJobStatus.FAILED && job.orderId && job.kind !== PrintJobKind.TEST) {
       const order = job.orderId
         ? await prisma.order.findUnique({
             where: { id: job.orderId },
@@ -374,6 +440,7 @@ export async function ackFrontendPrintJob(req: AuthenticatedRequest, res: Respon
         order ?? { id: job.orderId ?? jobId, tableNumber: null },
         error || 'the printer reported a failure',
         deviceLabel,
+        job.kind === PrintJobKind.RECEIPT ? PrintJobKind.RECEIPT : PrintJobKind.KITCHEN_TICKET,
       );
     }
 
