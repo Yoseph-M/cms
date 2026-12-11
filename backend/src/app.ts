@@ -85,7 +85,27 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '10mb' }));
+const defaultJsonParser = express.json({ limit: '256kb' });
+const largeJsonParser = express.json({ limit: '10mb' });
+const largeJsonRoutes: Array<{ method: string; path: RegExp }> = [
+  { method: 'POST', path: /^\/api\/backup\/restore\/?$/ },
+  { method: 'POST', path: /^\/api\/menu\/?$/ },
+  { method: 'PATCH', path: /^\/api\/menu\/[^/]+\/?$/ },
+  { method: 'PATCH', path: /^\/api\/users\/me\/?$/ },
+  { method: 'POST', path: /^\/api\/marketplace\/manage\/businesses\/?$/ },
+  { method: 'PATCH', path: /^\/api\/marketplace\/manage\/businesses\/[^/]+\/?$/ },
+  { method: 'POST', path: /^\/api\/marketplace\/manage\/businesses\/[^/]+\/products\/?$/ },
+  { method: 'PATCH', path: /^\/api\/marketplace\/manage\/businesses\/[^/]+\/products\/[^/]+\/?$/ },
+];
+
+// Large JSON is reserved for backup restore and the existing data-URL image
+// fields. All other API requests get the smaller default parser limit.
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const parser = largeJsonRoutes.some((route) => route.method === req.method && route.path.test(req.path))
+    ? largeJsonParser
+    : defaultJsonParser;
+  parser(req, res, next);
+});
 
 // Request ID & Context Threading
 app.use((req: Request, res: Response, next: NextFunction) => {

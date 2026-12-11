@@ -226,6 +226,20 @@ describe('Print Jobs and Print Agents', () => {
     });
   });
 
+  describe('Mongo ObjectId route validation', () => {
+    it('rejects malformed print-job and reprint order IDs with 400', async () => {
+      await request(app)
+        .post('/api/print-jobs/not-an-object-id/claim')
+        .set('X-Agent-Token', testAgentToken)
+        .expect(400);
+
+      await request(app)
+        .post('/api/print-jobs/reprint/not-an-object-id')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .expect(400);
+    });
+  });
+
   describe('Order Creation with Print Job', () => {
     let testItem1: any;
     let testOrder: any;

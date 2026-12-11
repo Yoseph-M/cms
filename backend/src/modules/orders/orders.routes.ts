@@ -6,8 +6,11 @@ import { validate } from '../../middleware/validate.middleware';
 import { createOrderSchema, payOrderSchema, cancelRequestSchema } from '../schemas';
 import { Role } from '@prisma/client';
 import { reprintLimiter } from '../../middleware/rate-limit.middleware';
+import { validateMongoObjectIdParam } from '../../middleware/validate.middleware';
 
 const router = Router();
+
+router.param('id', validateMongoObjectIdParam);
 
 router.use(requireAuth);
 

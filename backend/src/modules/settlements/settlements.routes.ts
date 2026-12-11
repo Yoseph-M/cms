@@ -5,8 +5,11 @@ import { requireRole } from '../../middleware/role.middleware';
 import { validate } from '../../middleware/validate.middleware';
 import { createSettlementSchema } from '../schemas';
 import { Role } from '@prisma/client';
+import { validateMongoObjectIdParam } from '../../middleware/validate.middleware';
 
 const router = Router();
+
+router.param('orderId', validateMongoObjectIdParam);
 
 // Authentication is applied per-route (not via router.use) because this router is
 // mounted at the shared `/api` prefix. A blanket router.use(requireAuth) here would

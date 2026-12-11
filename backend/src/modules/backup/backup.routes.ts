@@ -20,7 +20,7 @@ router.get('/snapshot', BackupController.downloadSnapshot);
 router.get('/reset/preview', BackupController.getResetPreview);
 router.post('/reset', BackupController.resetSystem);
 
-// NOTE: uploads are bounded by the app-wide `express.json({ limit: '10mb' })`.
+// NOTE: the app mounts a 10 MB JSON parser only on this restore route.
 // The UI reads the downloaded file's size and refuses to upload anything
 // larger, pointing at the database-level procedure in Runbook.md instead — a
 // silent 413 halfway through a restore is exactly the failure we want to avoid.

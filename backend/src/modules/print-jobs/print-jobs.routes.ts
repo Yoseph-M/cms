@@ -4,8 +4,12 @@ import { requireRole } from '../../middleware/role.middleware';
 import { Role } from '@prisma/client';
 import { claimPrintJob, ackPrintJob, getPendingJobs, retryPrintJob, reprintOrder, getFrontendPendingJobs, claimFrontendPrintJob, getFrontendPrintPayload, ackFrontendPrintJob } from './print-jobs.controller';
 import { reprintLimiter, retryPrintLimiter } from '../../middleware/rate-limit.middleware';
+import { validateMongoObjectIdParam } from '../../middleware/validate.middleware';
 
 const router = Router();
+
+router.param('jobId', validateMongoObjectIdParam);
+router.param('orderId', validateMongoObjectIdParam);
 
 // Frontend endpoints for WebUSB/WebBluetooth
 router.get('/frontend/pending', requireAuth, requireRole([Role.OWNER, Role.MANAGER, Role.CASHIER]), getFrontendPendingJobs);

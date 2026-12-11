@@ -13,8 +13,11 @@ import {
   createCancellationRequestSchema,
   rejectCancellationRequestSchema,
 } from '../schemas';
+import { validateMongoObjectIdParam } from '../../middleware/validate.middleware';
 
 const router = Router();
+
+router.param('orderId', validateMongoObjectIdParam);
 
 /**
  * POST /api/orders/:orderId/cancellation-request

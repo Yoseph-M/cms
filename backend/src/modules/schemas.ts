@@ -338,22 +338,24 @@ export const bulkAvailabilitySchema = z.object({
 });
 
 // ---------- Order Schemas ----------
+export const mongoObjectIdSchema = z.string().regex(/^[0-9a-f]{24}$/i, 'Must be a valid MongoDB ObjectId');
+
 export const orderItemInputSchema = z.object({
-  menuItemId: z.string().min(1, 'menuItemId is required'),
+  menuItemId: mongoObjectIdSchema,
   // name and unitPrice are optional — the server recomputes them from the DB
   name: z.string().optional(),
   unitPrice: z.number().nonnegative().transform((v) => Math.round(v)).optional(),
-  quantity: z.number().int().positive('Quantity must be at least 1'),
-  notes: z.string().default(''),
+  quantity: z.number().int().min(1, 'Quantity must be at least 1').max(99, 'Quantity cannot exceed 99'),
+  notes: z.string().trim().max(200, 'Notes cannot exceed 200 characters').default(''),
 });
 
 export const createOrderSchema = z.object({
   clientOrderId: z.string().uuid('clientOrderId must be a valid UUID v4'),
-  tableNumber: z.string().min(1, 'Table number is required'),
+  tableNumber: z.string().trim().min(1, 'Table number is required').max(20, 'Table number cannot exceed 20 characters'),
   // waiterId is optional — required when a cashier/manager/owner creates the order
   waiterId: z.string().optional(),
   customerId: z.string().nullable().optional(),
-  items: z.array(orderItemInputSchema).min(1, 'Order must contain at least 1 item'),
+  items: z.array(orderItemInputSchema).min(1, 'Order must contain at least 1 item').max(100, 'An order cannot contain more than 100 items'),
 });
 
 export const payOrderSchema = z.object({

@@ -114,6 +114,46 @@ function ascii(text: string): string {
   return text.replace(/[^\x20-\x7e]/g, '?');
 }
 
+const MAX_ESC_POS_PAYLOAD_BYTES = 64 * 1024;
+const MAX_ESC_POS_LINES = 200;
+const MAX_ESC_POS_ITEMS = 100;
+const TRUNCATION_LINE = '... (truncated)';
+
+function printPayloadLimitExceeded(commands: number[]): boolean {
+  if (commands.length > MAX_ESC_POS_PAYLOAD_BYTES) return true;
+  let lines = 0;
+  for (const byte of commands) {
+    if (byte === 0x0a && ++lines > MAX_ESC_POS_LINES) return true;
+  }
+  return false;
+}
+
+/** Keep only complete printed lines, then reset printer state and show the cutoff. */
+function capEscPosPayload(commands: number[]): Buffer {
+  const payload = Buffer.from(commands);
+  let lines = 0;
+  for (const byte of payload) {
+    if (byte === 0x0a) lines += 1;
+  }
+  if (payload.length <= MAX_ESC_POS_PAYLOAD_BYTES && lines <= MAX_ESC_POS_LINES) return payload;
+
+  const truncationTail = Buffer.concat([
+    Buffer.from([0x1b, 0x40, 0x1b, 0x61, 0x00]),
+    Buffer.from(`${TRUNCATION_LINE}\n`, 'ascii'),
+    Buffer.from([0x1d, 0x56, 0x42, 0x00]),
+  ]);
+  const prefixLimit = MAX_ESC_POS_PAYLOAD_BYTES - truncationTail.length;
+  let prefixLength = 0;
+  let prefixLines = 0;
+  for (let index = 0; index < payload.length; index += 1) {
+    if (payload[index] !== 0x0a) continue;
+    if (prefixLines >= MAX_ESC_POS_LINES - 1 || index + 1 > prefixLimit) break;
+    prefixLines += 1;
+    prefixLength = index + 1;
+  }
+  return Buffer.concat([payload.subarray(0, prefixLength), truncationTail]);
+}
+
 /** Characters that fit on one line of the configured paper. */
 export function ticketColumns(settings: PrintLayoutSettings): number {
   return settings.paperSize === '58mm' ? 32 : 48;
@@ -128,27 +168,46 @@ function centerLine(text: string, columns: number): string {
 
 /** Word-wrap, splitting words longer than one line instead of truncating them. */
 function wrapLine(text: string, columns: number): string[] {
-  const words = ascii(text).trim().split(/\s+/).filter(Boolean);
+  // Bound work for legacy records or direct callers that bypass the request
+  // schema. The final builder cap below still applies across the whole ticket.
+  const source = text.length > MAX_ESC_POS_PAYLOAD_BYTES
+    ? text.slice(0, MAX_ESC_POS_PAYLOAD_BYTES)
+    : text;
+  let truncated = source.length < text.length;
+  const words = ascii(source).trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
+  const maxContentLines = MAX_ESC_POS_LINES - 1;
   let current = '';
-  for (const word of words) {
+
+  const pushLine = (line: string): boolean => {
+    if (lines.length >= maxContentLines) {
+      truncated = true;
+      return false;
+    }
+    lines.push(line);
+    return true;
+  };
+
+  outer: for (const word of words) {
     let remaining = word;
     while (remaining.length > columns) {
       if (current) {
-        lines.push(current);
+        if (!pushLine(current)) break outer;
         current = '';
       }
-      lines.push(remaining.slice(0, columns));
+      if (!pushLine(remaining.slice(0, columns))) break outer;
       remaining = remaining.slice(columns);
     }
     if (!current) current = remaining;
     else if (current.length + 1 + remaining.length <= columns) current += ` ${remaining}`;
     else {
-      lines.push(current);
+      if (!pushLine(current)) break outer;
       current = remaining;
     }
   }
-  if (current) lines.push(current);
+
+  if (current && !pushLine(current)) truncated = true;
+  if (truncated) lines.push(TRUNCATION_LINE);
   return lines;
 }
 
@@ -183,13 +242,13 @@ export function buildEscPosKitchenTicket(
     commands.push(...Buffer.from(`Order Ref: ${order.clientOrderId.slice(0, 8)}\n`, 'ascii'));
   }
   if (settings.showCashierName) {
-    commands.push(...Buffer.from(`Waiter: ${ascii(order.waiterName || 'Staff')}\n`, 'ascii'));
+    commands.push(...Buffer.from(`Waiter: ${ascii((order.waiterName || 'Staff').slice(0, columns - 8))}\n`, 'ascii'));
   }
   if (settings.showDateTime) {
     const formattedDate = printDateTime(order.createdAt);
     commands.push(...Buffer.from(`Date: ${formattedDate}\n`, 'ascii'));
   }
-  commands.push(...Buffer.from(`Table: #${ascii(order.tableNumber)}\n`, 'ascii'));
+  commands.push(...Buffer.from(`Table: #${ascii(order.tableNumber.slice(0, columns - 8))}\n`, 'ascii'));
   commands.push(...Buffer.from(`${divider}\n`, 'ascii'));
 
   commands.push(0x1b, 0x61, 0x01);
@@ -205,9 +264,12 @@ export function buildEscPosKitchenTicket(
   commands.push(0x1b, 0x45, 0x01);
   commands.push(...Buffer.from(`${'ITEMS'.padEnd(nameWidth, ' ')}QTY\n`, 'ascii'));
   commands.push(0x1b, 0x45, 0x00);
-  for (const item of order.items) {
+  const itemCount = Math.min(order.items.length, MAX_ESC_POS_ITEMS);
+  for (let index = 0; index < itemCount; index += 1) {
+    const item = order.items[index];
     const nameLines = wrapLine(item.name, nameWidth);
-    commands.push(...Buffer.from(`${(nameLines[0] || '').padEnd(nameWidth, ' ')}${`${item.quantity}`.padStart(quantityWidth, ' ')}\n`, 'ascii'));
+    const quantity = String(item.quantity).slice(-quantityWidth).padStart(quantityWidth, ' ');
+    commands.push(...Buffer.from(`${(nameLines[0] || '').padEnd(nameWidth, ' ')}${quantity}\n`, 'ascii'));
     for (const line of nameLines.slice(1)) {
       commands.push(...Buffer.from(`${line}\n`, 'ascii'));
     }
@@ -216,14 +278,16 @@ export function buildEscPosKitchenTicket(
         commands.push(...Buffer.from(`${line}\n`, 'ascii'));
       }
     }
+    if (printPayloadLimitExceeded(commands)) break;
   }
+  if (order.items.length > itemCount) commands.push(...Buffer.from(`${TRUNCATION_LINE}\n`, 'ascii'));
 
   commands.push(...Buffer.from(`${divider}\n`, 'ascii'));
 
   commands.push(0x0a);
   commands.push(0x1d, 0x56, 0x42, 0x00); // cut
 
-  return Buffer.from(commands);
+  return capEscPosPayload(commands);
 }
 
 /** Concatenate complete, cut-terminated copies for a single local print call. */
@@ -279,7 +343,7 @@ export function buildEscPosCustomerReceipt(
 
   commands.push(0x1b, 0x61, 0x00);
   if (settings.showReceiptNumber) commands.push(...Buffer.from(`Receipt #: ${order.clientOrderId.slice(0, 8)}\n`, 'ascii'));
-  if (settings.showCashierName) commands.push(...Buffer.from(`Cashier: ${ascii(payment.cashierName)}\n`, 'ascii'));
+  if (settings.showCashierName) commands.push(...Buffer.from(`Cashier: ${ascii(payment.cashierName.slice(0, columns - 9))}\n`, 'ascii'));
   if (settings.showDateTime) {
     const date = printDateTime(payment.paidAt);
     commands.push(...Buffer.from(`Date: ${date}\n`, 'ascii'));
@@ -292,13 +356,17 @@ export function buildEscPosCustomerReceipt(
   commands.push(0x1b, 0x45, 0x01);
   commands.push(...Buffer.from(`${'ITEMS'.padEnd(nameWidth)}${'QTY'.padStart(qtyWidth)}${'PRICE'.padStart(priceWidth)}\n`, 'ascii'));
   commands.push(0x1b, 0x45, 0x00);
-  for (const item of order.items) {
+  const itemCount = Math.min(order.items.length, MAX_ESC_POS_ITEMS);
+  for (let index = 0; index < itemCount; index += 1) {
+    const item = order.items[index];
     const nameLines = wrapLine(item.name, nameWidth);
-    const quantity = String(item.quantity).padStart(qtyWidth);
+    const quantity = String(item.quantity).slice(-qtyWidth).padStart(qtyWidth);
     const price = receiptMoney(item.unitPrice).padStart(priceWidth).slice(-priceWidth);
     commands.push(...Buffer.from(`${(nameLines[0] || '').padEnd(nameWidth)}${quantity}${price}\n`, 'ascii'));
     for (const line of nameLines.slice(1)) commands.push(...Buffer.from(`${line}\n`, 'ascii'));
+    if (printPayloadLimitExceeded(commands)) break;
   }
+  if (order.items.length > itemCount) commands.push(...Buffer.from(`${TRUNCATION_LINE}\n`, 'ascii'));
 
   const subtotal = order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   const tax = order.totalAmount - subtotal;
@@ -320,7 +388,7 @@ export function buildEscPosCustomerReceipt(
     commands.push(...Buffer.from(`${divider}\n`, 'ascii'));
     if (settings.showPaymentMethod) {
       const methods: Record<string, string> = { CASH: 'Cash', CARD: 'Card', MOBILE: 'Mobile' };
-      row('Payment', methods[payment.method] || ascii(payment.method));
+      row('Payment', methods[payment.method] || ascii(payment.method.slice(0, columns)));
     }
     if (settings.showAmountPaid) row('Amount Paid', receiptMoney(payment.amountPaid));
     if (settings.showChange) row('Change', receiptMoney(Math.max(0, payment.amountPaid - order.totalAmount)));
@@ -331,7 +399,7 @@ export function buildEscPosCustomerReceipt(
   if (settings.bottomMessage.trim()) centered(settings.bottomMessage);
   if (settings.secondaryBottomMessage.trim()) centered(settings.secondaryBottomMessage);
   commands.push(...Buffer.from('\n', 'ascii'), 0x1d, 0x56, 0x42, 0x00);
-  return Buffer.from(commands);
+  return capEscPosPayload(commands);
 }
 
 /** The diagnostic slip behind Test Print, using the kitchen ticket paper size. */

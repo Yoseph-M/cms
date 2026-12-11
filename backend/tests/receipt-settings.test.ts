@@ -185,6 +185,22 @@ describe('receipt layout settings', () => {
     expect(normalizeReceiptSettings({ showChange: 'no' }).showChange).toBe(true);
     expect(normalizeReceiptSettings({ showCashierName: false }).showCashierName).toBe(false);
   });
+
+  it('caps a directly built customer receipt at 64 KB and 200 printed lines', () => {
+    const receipt = buildEscPosCustomerReceipt(
+      {
+        clientOrderId: '123e4567-e89b-12d3-a456-426614174000',
+        createdAt: new Date('2026-09-05T08:45:00.000Z'),
+        items: [{ name: 'x'.repeat(1_000_000), quantity: 1, unitPrice: 100 }],
+        totalAmount: 100,
+      },
+      { method: 'CASH', amountPaid: 100, cashierName: 'Alemu', paidAt: new Date('2026-09-05T08:45:00.000Z') },
+    );
+
+    expect(receipt.length).toBeLessThanOrEqual(64 * 1024);
+    expect(receipt.toString('ascii').match(/\n/g)?.length ?? 0).toBeLessThanOrEqual(200);
+    expect(receipt.toString('ascii')).toContain('... (truncated)');
+  });
 });
 
 describe('plain-English printer failures', () => {

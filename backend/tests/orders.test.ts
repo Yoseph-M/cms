@@ -49,6 +49,66 @@ describe('Order & ESC/POS Printing Engine', () => {
     expect(buffer[0]).toBe(0x1b);
     expect(buffer[1]).toBe(0x40);
   });
+
+  it('caps a directly built ticket with an oversized note at 64 KB and 200 lines', () => {
+    const buffer = buildEscPosKitchenTicket({
+      clientOrderId: uuid(),
+      tableNumber: '12',
+      createdAt: new Date(),
+      items: [{ name: 'Burger', quantity: 1, notes: 'x'.repeat(1_000_000) }],
+    });
+
+    expect(buffer.length).toBeLessThanOrEqual(64 * 1024);
+    expect(buffer.toString('ascii').match(/\n/g)?.length ?? 0).toBeLessThanOrEqual(200);
+    expect(buffer.toString('ascii')).toContain('... (truncated)');
+  });
+});
+
+describe('Bound order inputs', () => {
+  it('accepts 100 items and rejects 101, malformed ids, oversized notes, tables, and quantities', async () => {
+    const p = getPrisma();
+    const waiter = await seedTestUser({ role: 'WAITER' as any, email: 'bounded-waiter@pos.com' });
+    const menuItem = await p.menuItem.create({
+      data: { name: 'Bounded Burger', category: 'FOOD', price: 1200, isAvailable: true },
+    });
+    const submit = (body: Record<string, unknown>) => request(app)
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${waiter.accessToken}`)
+      .send({ clientOrderId: uuid(), tableNumber: 'Table 1', ...body });
+
+    await submit({ items: Array.from({ length: 101 }, () => ({ menuItemId: menuItem.id, quantity: 1 })) }).expect(400);
+    await submit({ items: [{ menuItemId: 'not-an-object-id', quantity: 1 }] }).expect(400);
+    await submit({ items: [{ menuItemId: menuItem.id, quantity: 100 }] }).expect(400);
+    await submit({ items: [{ menuItemId: menuItem.id, quantity: 1, notes: 'x'.repeat(201) }] }).expect(400);
+    await submit({ tableNumber: 'T'.repeat(21), items: [{ menuItemId: menuItem.id, quantity: 1 }] }).expect(400);
+
+    const accepted = await submit({
+      items: Array.from({ length: 100 }, () => ({ menuItemId: menuItem.id, quantity: 1 })),
+    }).expect(201);
+    expect(accepted.body.order.items).toHaveLength(100);
+  });
+
+  it('rejects malformed order route IDs before Prisma sees them', async () => {
+    const waiter = await seedTestUser({ role: 'WAITER' as any, email: 'bad-order-id-waiter@pos.com' });
+    await request(app)
+      .get('/api/orders/not-an-object-id')
+      .set('Authorization', `Bearer ${waiter.accessToken}`)
+      .expect(400);
+  });
+
+  it('limits ordinary JSON to 256 KB while allowing large restore and image requests', async () => {
+    const largeBody = JSON.stringify({ filler: 'x'.repeat(300 * 1024) });
+    const asJson = (path: string) => request(app)
+      .post(path)
+      .set('Content-Type', 'application/json')
+      .send(largeBody);
+
+    await asJson('/api/orders').expect(413);
+    // These requests reach their route authentication middleware, proving the
+    // scoped 10 MB parser accepted the body without writing any records.
+    await asJson('/api/menu').expect(401);
+    await asJson('/api/backup/restore').expect(401);
+  });
 });
 
 // ---------------------------------------------------------------------------
