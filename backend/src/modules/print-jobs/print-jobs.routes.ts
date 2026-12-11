@@ -2,13 +2,15 @@ import { Router } from 'express';
 import { requireAgentAuth, requireAuth } from '../../middleware/auth.middleware';
 import { requireRole } from '../../middleware/role.middleware';
 import { Role } from '@prisma/client';
-import { claimPrintJob, ackPrintJob, getPendingJobs, retryPrintJob, reprintOrder, getFrontendPendingJobs, ackFrontendPrintJob } from './print-jobs.controller';
+import { claimPrintJob, ackPrintJob, getPendingJobs, retryPrintJob, reprintOrder, getFrontendPendingJobs, claimFrontendPrintJob, getFrontendPrintPayload, ackFrontendPrintJob } from './print-jobs.controller';
 import { reprintLimiter, retryPrintLimiter } from '../../middleware/rate-limit.middleware';
 
 const router = Router();
 
 // Frontend endpoints for WebUSB/WebBluetooth
 router.get('/frontend/pending', requireAuth, requireRole([Role.OWNER, Role.MANAGER, Role.CASHIER]), getFrontendPendingJobs);
+router.post('/frontend/:jobId/claim', requireAuth, requireRole([Role.OWNER, Role.MANAGER, Role.CASHIER]), claimFrontendPrintJob);
+router.get('/frontend/:jobId/payload', requireAuth, requireRole([Role.OWNER, Role.MANAGER, Role.CASHIER]), getFrontendPrintPayload);
 router.post('/frontend/:jobId/ack', requireAuth, requireRole([Role.OWNER, Role.MANAGER, Role.CASHIER]), ackFrontendPrintJob);
 
 // Agent endpoints

@@ -341,8 +341,9 @@ describe('queued tickets on a busy printer', () => {
   it('tells the operator to close the other window, and reports why on the ticket', async () => {
     const device = makeUsbDevice({ claim: () => { throw claimBusyError(); } });
     installUsb(device);
-    (axiosClient.get as any).mockResolvedValue({
-      data: [
+    (axiosClient.get as any)
+      .mockResolvedValueOnce({
+        data: [
         {
           id: 'job-1',
           station: 'kitchen',
@@ -350,19 +351,24 @@ describe('queued tickets on a busy printer', () => {
           printerMacAddress: null,
           printerVendorId: VENDOR_ID.toString(16),
           printerProductId: PRODUCT_ID.toString(16),
-          payloadBase64: btoa('TABLE 4'),
         },
-      ],
-    });
+        ],
+      })
+      .mockResolvedValueOnce({ data: { payloadBase64: btoa('TABLE 4') } });
     (axiosClient.post as any).mockResolvedValue({ data: {} });
 
     render(<Terminal />);
 
-    await waitFor(() => expect(axiosClient.post).toHaveBeenCalled(), { timeout: 5000 });
+    await waitFor(() => expect((axiosClient.post as any).mock.calls.some(([url]: [string]) => url.endsWith('/ack'))).toBe(true), { timeout: 5000 });
 
-    const [url, body] = (axiosClient.post as any).mock.calls[0];
-    expect(url).toBe('/print-jobs/frontend/job-1/ack');
+    const [claimUrl, claimBody] = (axiosClient.post as any).mock.calls[0];
+    expect(claimUrl).toBe('/print-jobs/frontend/job-1/claim');
+    expect(claimBody.clientId).toMatch(/^[0-9a-f-]{36}$/i);
+    const ackCall = (axiosClient.post as any).mock.calls.find(([url]: [string]) => url.endsWith('/ack'));
+    expect(ackCall).toBeDefined();
+    const [, body] = ackCall;
     expect(body.status).toBe('FAILED');
+    expect(body.clientId).toBe(claimBody.clientId);
     expect(body.error).toContain('Another window or program is using this printer');
     expect(addToast).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -370,5 +376,24 @@ describe('queued tickets on a busy printer', () => {
         message: expect.stringContaining('Close other copies of the app'),
       }),
     );
+  });
+
+  it('leaves the queued job unclaimed when this terminal has no paired printer', async () => {
+    Object.defineProperty(navigator, 'usb', {
+      configurable: true,
+      value: { getDevices: vi.fn().mockResolvedValue([]) },
+    });
+    (axiosClient.get as any).mockResolvedValue({ data: [{
+      id: 'job-unpaired', station: 'kitchen', transport: 'USB',
+      printerMacAddress: null,
+      printerVendorId: VENDOR_ID.toString(16),
+      printerProductId: PRODUCT_ID.toString(16),
+    }] });
+    (axiosClient.post as any).mockResolvedValue({ data: {} });
+
+    render(<Terminal />);
+    await waitFor(() => expect(axiosClient.get).toHaveBeenCalled(), { timeout: 5000 });
+    expect(axiosClient.post).not.toHaveBeenCalled();
+    expect(addToast).not.toHaveBeenCalled();
   });
 });

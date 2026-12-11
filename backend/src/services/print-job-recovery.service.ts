@@ -130,7 +130,7 @@ export class PrintJobRecoveryService {
    * - If attempts >= maxAttempts: Mark as FAILED
    * - If claimed by revoked agent: Reset to QUEUED regardless of attempts
    */
-  private async recoverSingleJob(job: any): Promise<void> {
+  async recoverSingleJob(job: any): Promise<void> {
     const jobAge = Date.now() - (job.claimedAt?.getTime() || job.createdAt.getTime());
     const ageMinutes = Math.floor(jobAge / 60000);
 
@@ -152,10 +152,15 @@ export class PrintJobRecoveryService {
 
     if (agentRevoked || canRetry) {
       // Reset to QUEUED for retry
-      await prisma.printJob.update({
-        where: { id: job.id },
+      const recovered = await prisma.printJob.updateMany({
+        where: {
+          id: job.id,
+          status: PrintJobStatus.PRINTING,
+          claimedAt: { lt: new Date(Date.now() - STALE_JOB_THRESHOLD_MS) },
+        },
         data: {
           status: PrintJobStatus.QUEUED,
+          queuedAt: new Date(),
           claimedById: null,
           claimedAt: null,
           lastError: agentRevoked 
@@ -163,6 +168,7 @@ export class PrintJobRecoveryService {
             : `Stale job recovered after ${ageMinutes} minutes without ACK`,
         },
       });
+      if (recovered.count !== 1) return;
 
       logger.info({
         jobId: job.id,
@@ -179,13 +185,18 @@ export class PrintJobRecoveryService {
       });
     } else {
       // Max attempts exceeded - mark as FAILED
-      await prisma.printJob.update({
-        where: { id: job.id },
+      const failed = await prisma.printJob.updateMany({
+        where: {
+          id: job.id,
+          status: PrintJobStatus.PRINTING,
+          claimedAt: { lt: new Date(Date.now() - STALE_JOB_THRESHOLD_MS) },
+        },
         data: {
           status: PrintJobStatus.FAILED,
           lastError: `Job abandoned after ${job.attempts} attempts (stale for ${ageMinutes} minutes)`,
         },
       });
+      if (failed.count !== 1) return;
 
       logger.error({
         jobId: job.id,

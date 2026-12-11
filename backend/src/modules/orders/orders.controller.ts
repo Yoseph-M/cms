@@ -12,6 +12,7 @@ import { restoreCancelledOrderStock } from '../../services/inventory.service';
 import { canTransition } from '../../utils/orderStateMachine';
 import { recordAudit } from '../../services/audit.service';
 import { getBusinessDayStart, getBusinessDayEnd, parseBusinessDate } from '../../utils/businessTime';
+import { queueOrderReprint } from '../../services/print-job-reprint.service';
 
 export async function createOrder(req: AuthenticatedRequest, res: Response) {
   const callerRole = req.user!.role as Role;
@@ -506,30 +507,8 @@ export async function cancelOrder(req: AuthenticatedRequest, res: Response) {
 
 export async function reprintOrder(req: AuthenticatedRequest, res: Response) {
   const { id } = req.params;
-
-  const order = await prisma.order.findUnique({
-    where: { id },
-    include: {
-      waiter: { select: { id: true, name: true } },
-    },
-  });
-
-  if (!order) {
-    return res.status(404).json({ error: 'Order not found.' });
-  }
-
-  const printJob = await enqueueKitchenPrintJob(prisma, {
-    id: order.id,
-    clientOrderId: order.clientOrderId,
-    tableNumber: order.tableNumber,
-    waiterName: order.waiter?.name || 'Staff',
-    createdAt: order.createdAt,
-    items: order.items as any,
-  });
-
-  if (printJob) {
-    emitToLiveOrders('printJob:queued', { printJobId: printJob.id, station: 'kitchen' });
-  }
-
-  return res.json({ message: 'Reprint triggered successfully.' });
+  const kind = req.body?.kind === 'RECEIPT' ? 'RECEIPT' : 'KITCHEN_TICKET';
+  const result = await queueOrderReprint(id, req.user!, req.body?.force === true, kind);
+  if ('error' in result) return res.status(result.status).json({ error: result.error });
+  return res.status(201).json({ message: 'Reprint queued.', printJobId: result.job.id, deduplicated: result.deduplicated });
 }

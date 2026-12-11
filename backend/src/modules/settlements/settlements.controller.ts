@@ -318,11 +318,13 @@ export async function createSettlement(req: AuthenticatedRequest, res: Response,
                 orderId,
                 station: printer.station,
                 transport: printer.transport,
+                kind: 'RECEIPT',
                 printerMacAddress: printer.macAddress,
                 printerVendorId: printer.vendorId,
                 printerProductId: printer.productId,
                 payloadBase64: payload.toString('base64'),
                 status: PrintJobStatus.QUEUED,
+                queuedAt: new Date(),
               },
             });
           } else if (printer.transport === 'NETWORK' && printer.ip) {

@@ -302,11 +302,13 @@ export async function testPrint(req: AuthenticatedRequest, res: Response) {
       data: {
         station: printer.station,
         transport: printer.transport,
+        kind: 'TEST',
         printerMacAddress: printer.macAddress,
         printerVendorId: printer.vendorId,
         printerProductId: printer.productId,
         payloadBase64: buffer.toString('base64'),
         status: PrintJobStatus.QUEUED,
+        queuedAt: new Date(),
       },
     });
     emitToLiveOrders('printJob:queued', { printJobId: job.id, station: printer.station });

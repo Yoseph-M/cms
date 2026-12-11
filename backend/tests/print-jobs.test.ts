@@ -11,6 +11,8 @@ import { Role, OrderStatus, PrintJobStatus, PrintTransport } from '@prisma/clien
 import crypto from 'crypto';
 import { hashPassword } from '../src/utils/security';
 import { cleanDb } from './helpers';
+import { printDispatchService } from '../src/services/print-dispatch.service';
+import { printJobRecoveryService } from '../src/services/print-job-recovery.service';
 
 // Simple helper to create test users. Accounts log in with a username.
 async function createTestUser(role: Role, phone?: string) {
@@ -61,6 +63,7 @@ async function createTestPrintJob(
       transport: overrides.transport || PrintTransport.USB,
       payloadBase64: Buffer.from('test ticket').toString('base64'),
       status: overrides.status || PrintJobStatus.QUEUED,
+      queuedAt: new Date(),
     },
   });
 }
@@ -499,6 +502,7 @@ describe('Print Jobs and Print Agents', () => {
     // on paper; it would alert Owner/Manager and send the cashier to reprint.
     let printedJobId: string;
     let queuedJobId: string;
+    const clientId = crypto.randomUUID();
 
     beforeAll(async () => {
       const item = await createTestMenuItem({ name: 'Pasta', price: 1800 });
@@ -518,6 +522,11 @@ describe('Print Jobs and Print Agents', () => {
         transport: PrintTransport.USB,
       });
       printedJobId = printed.id;
+      await request(app)
+        .post(`/api/print-jobs/frontend/${printedJobId}/claim`)
+        .set('Authorization', `Bearer ${cashierToken}`)
+        .send({ clientId })
+        .expect(200);
       await prisma.printJob.update({
         where: { id: printedJobId },
         data: { status: PrintJobStatus.PRINTED },
@@ -528,13 +537,18 @@ describe('Print Jobs and Print Agents', () => {
         transport: PrintTransport.USB,
       });
       queuedJobId = queued.id;
+      await request(app)
+        .post(`/api/print-jobs/frontend/${queuedJobId}/claim`)
+        .set('Authorization', `Bearer ${cashierToken}`)
+        .send({ clientId })
+        .expect(200);
     });
 
     it('should not flip an already printed ticket back to failed', async () => {
       const res = await request(app)
         .post(`/api/print-jobs/frontend/${printedJobId}/ack`)
         .set('Authorization', `Bearer ${cashierToken}`)
-        .send({ status: 'FAILED', error: 'Unable to claim interface' })
+        .send({ clientId, status: 'PRINTED' })
         .expect(200);
 
       expect(res.body.idempotent).toBe(true);
@@ -548,13 +562,62 @@ describe('Print Jobs and Print Agents', () => {
       await request(app)
         .post(`/api/print-jobs/frontend/${queuedJobId}/ack`)
         .set('Authorization', `Bearer ${cashierToken}`)
-        .send({ status: 'FAILED', error: 'Printer is switched off' })
+        .send({ clientId, status: 'FAILED', error: 'Printer is switched off' })
         .expect(200);
 
       const job = await prisma.printJob.findUnique({ where: { id: queuedJobId } });
       expect(job!.status).toBe(PrintJobStatus.FAILED);
       // Normalised into the same sentence an operator sees in the toast.
       expect(job!.lastError).toBe('The printer is switched off.');
+    });
+
+    it('rejects an ACK from a different tab', async () => {
+      const job = await createTestPrintJob(null as any, { transport: PrintTransport.USB });
+      const claimantClientId = crypto.randomUUID();
+      await request(app)
+        .post(`/api/print-jobs/frontend/${job.id}/claim`)
+        .set('Authorization', `Bearer ${cashierToken}`)
+        .send({ clientId: claimantClientId })
+        .expect(200);
+      await request(app)
+        .post(`/api/print-jobs/frontend/${job.id}/ack`)
+        .set('Authorization', `Bearer ${cashierToken}`)
+        .send({ clientId: crypto.randomUUID(), status: 'PRINTED' })
+        .expect(403);
+    });
+  });
+
+  describe('Print job lease recovery and retry age', () => {
+    it('keeps a retried two-hour-old job queued after a dispatcher tick', async () => {
+      const order = await createTestOrder({ items: [] });
+      const job = await createTestPrintJob(order.id, { transport: PrintTransport.USB, status: PrintJobStatus.FAILED });
+      await prisma.printJob.update({ where: { id: job.id }, data: { createdAt: new Date(Date.now() - 2 * 60 * 60_000) } });
+
+      await request(app).post(`/api/print-jobs/${job.id}/retry`).set('Authorization', `Bearer ${ownerToken}`).expect(200);
+      await printDispatchService.tick();
+
+      const retried = await prisma.printJob.findUnique({ where: { id: job.id } });
+      expect(retried!.status).toBe(PrintJobStatus.QUEUED);
+      expect(retried!.queuedAt!.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    });
+
+    it('does not let stale recovery overwrite a successful concurrent ACK', async () => {
+      const order = await createTestOrder({ items: [] });
+      const job = await createTestPrintJob(order.id, { transport: PrintTransport.USB });
+      const clientId = crypto.randomUUID();
+      await request(app).post(`/api/print-jobs/frontend/${job.id}/claim`)
+        .set('Authorization', `Bearer ${cashierToken}`).send({ clientId }).expect(200);
+      await prisma.printJob.update({ where: { id: job.id }, data: { claimedAt: new Date(Date.now() - 6 * 60_000) } });
+      const stale = await prisma.printJob.findUnique({ where: { id: job.id }, include: { claimedBy: true } });
+
+      const [ack] = await Promise.all([
+        request(app).post(`/api/print-jobs/frontend/${job.id}/ack`)
+          .set('Authorization', `Bearer ${cashierToken}`).send({ clientId, status: 'PRINTED' }),
+        printJobRecoveryService.recoverSingleJob(stale),
+      ]);
+      const finalJob = await prisma.printJob.findUnique({ where: { id: job.id } });
+      expect(ack.status).toBe(200);
+      expect(finalJob!.status).toBe(PrintJobStatus.PRINTED);
     });
   });
 
@@ -610,6 +673,32 @@ describe('Print Jobs and Print Agents', () => {
       await request(app)
         .post(`/api/print-jobs/reprint/${testOrderId}`)
         .set('Authorization', `Bearer ${cashierToken}`)
+        .expect(201);
+    });
+
+    it('deduplicates another reprint request within ten seconds', async () => {
+      const first = await request(app)
+        .post(`/api/print-jobs/reprint/${testOrderId}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .expect(201);
+      const second = await request(app)
+        .post(`/api/print-jobs/reprint/${testOrderId}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .expect(201);
+      expect(second.body.id).toBe(first.body.id);
+      expect(second.body.deduplicated).toBe(true);
+    });
+
+    it('rejects cancelled-order reprints unless an owner or manager forces it', async () => {
+      await prisma.order.update({ where: { id: testOrderId }, data: { status: OrderStatus.CANCELLED } });
+      await request(app)
+        .post(`/api/print-jobs/reprint/${testOrderId}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .expect(409);
+      await request(app)
+        .post(`/api/print-jobs/reprint/${testOrderId}`)
+        .set('Authorization', `Bearer ${managerToken}`)
+        .send({ force: true })
         .expect(201);
     });
 

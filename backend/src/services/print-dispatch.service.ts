@@ -115,8 +115,8 @@ class PrintDispatchService {
           Buffer.from(job.payloadBase64, 'base64'),
         );
 
-        await prisma.printJob.update({
-          where: { id: job.id },
+        const transition = await prisma.printJob.updateMany({
+          where: { id: job.id, status: PrintJobStatus.QUEUED },
           data: {
             status: PrintJobStatus.PRINTED,
             attempts,
@@ -125,6 +125,8 @@ class PrintDispatchService {
             lastError: null,
           },
         });
+
+        if (transition.count !== 1) continue;
 
         emitToLiveOrders('printJob:updated', {
           jobId: job.id,
@@ -139,15 +141,17 @@ class PrintDispatchService {
         const plain = printFailureSentence(message);
         const exhausted = attempts >= job.maxAttempts;
 
-        await prisma.printJob.update({
-          where: { id: job.id },
+        const transition = await prisma.printJob.updateMany({
+          where: { id: job.id, status: PrintJobStatus.QUEUED },
           data: {
             status: exhausted ? PrintJobStatus.FAILED : PrintJobStatus.QUEUED,
             attempts,
             lastAttemptAt: new Date(),
+            queuedAt: exhausted ? job.queuedAt : new Date(),
             lastError: plain,
           },
         });
+        if (transition.count !== 1) continue;
 
         if (exhausted) {
           logger.error({ jobId: job.id, orderId: job.orderId, station: job.station, message }, 'Network print failed after max attempts');
@@ -174,30 +178,32 @@ class PrintDispatchService {
    * when no browser or agent is around, so we alert, then give up.
    */
   private async escalateStuckJobs(): Promise<void> {
-    const notifyCutoff = new Date(Date.now() - PRINT_NOTIFY_AFTER_MS);
-    const failCutoff = new Date(Date.now() - PRINT_FAIL_AFTER_MS);
+    const now = Date.now();
 
     const stuckJobs = await prisma.printJob.findMany({
-      where: { status: PrintJobStatus.QUEUED, createdAt: { lt: notifyCutoff } },
+      where: { status: PrintJobStatus.QUEUED },
       include: { order: { select: { id: true, tableNumber: true } } },
       orderBy: { createdAt: 'asc' },
       take: 50,
     });
 
     for (const job of stuckJobs) {
-      const stillWaiting = job.createdAt < failCutoff;
+      const queuedAt = job.queuedAt ?? job.createdAt;
+      if (now - queuedAt.getTime() < PRINT_NOTIFY_AFTER_MS) continue;
+      const stillWaiting = now - queuedAt.getTime() < PRINT_FAIL_AFTER_MS;
       if (!stillWaiting) {
         await this.notifyStuck(job.orderId, job.order?.tableNumber ?? null, job.id);
         continue;
       }
 
-      await prisma.printJob.update({
-        where: { id: job.id },
+      const transition = await prisma.printJob.updateMany({
+        where: { id: job.id, status: PrintJobStatus.QUEUED },
         data: {
           status: PrintJobStatus.FAILED,
           lastError: job.lastError ?? 'No printer picked up the ticket in time',
         },
       });
+      if (transition.count !== 1) continue;
 
       logger.warn({ jobId: job.id, orderId: job.orderId, station: job.station }, 'Queued print job marked FAILED (no consumer picked it up)');
 

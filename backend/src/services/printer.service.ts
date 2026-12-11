@@ -10,7 +10,7 @@ import {
   getReceiptSettings,
   type PrintLayoutSettings,
 } from './receipt-settings.service';
-import { PrismaClient, PrintJobStatus, PrintTransport } from '@prisma/client';
+import { PrismaClient, PrintJobKind, PrintJobStatus, PrintTransport } from '@prisma/client';
 
 export interface PrinterStation {
   id?: string;
@@ -524,11 +524,13 @@ export async function enqueueKitchenPrintJob(
         orderId: order.id,
         station: kitchenPrinter.station,
         transport: kitchenPrinter.transport as PrintTransport,
+        kind: PrintJobKind.KITCHEN_TICKET,
         printerMacAddress: kitchenPrinter.macAddress,
         printerVendorId: kitchenPrinter.vendorId,
         printerProductId: kitchenPrinter.productId,
         payloadBase64,
         status: PrintJobStatus.QUEUED,
+        queuedAt: new Date(),
       },
     });
     if (!firstJob) firstJob = job;

@@ -13,10 +13,42 @@ export interface PrintJob {
   printerMacAddress: string | null;
   printerVendorId: string | null;
   printerProductId: string | null;
-  payloadBase64: string;
 }
 
 let cachedTransports: Set<PrintJob['transport']> | null = null;
+let tabClientId: string | null = null;
+
+function getTabClientId(): string {
+  if (tabClientId) return tabClientId;
+  const storageKey = 'cms-print-client-id';
+  try {
+    const stored = sessionStorage.getItem(storageKey);
+    if (stored) return tabClientId = stored;
+    const generated = crypto.randomUUID();
+    sessionStorage.setItem(storageKey, generated);
+    return tabClientId = generated;
+  } catch {
+    return tabClientId = crypto.randomUUID();
+  }
+}
+
+async function canPrintJobOnThisTerminal(job: PrintJob): Promise<boolean> {
+  try {
+    if (job.transport === 'USB') {
+      const devices = await permittedUsbDevices();
+      const vendorId = parseInt(job.printerVendorId || '', 16);
+      const productId = parseInt(job.printerProductId || '', 16);
+      return Number.isFinite(vendorId) && Number.isFinite(productId)
+        && devices.some((device: any) => device.vendorId === vendorId && device.productId === productId);
+    }
+    const bt = (navigator as any).bluetooth;
+    if (typeof bt?.getDevices !== 'function' || !job.printerMacAddress) return false;
+    const devices = await bt.getDevices();
+    return devices.some((device: any) => device.id === job.printerMacAddress);
+  } catch {
+    return false;
+  }
+}
 
 function getSupportedTransports() {
   if (cachedTransports) return cachedTransports;
@@ -58,14 +90,34 @@ export function useHardwarePrinter() {
     try {
       const res = await axiosClient.get('/print-jobs/frontend/pending');
       const jobs: PrintJob[] = res.data;
+      const clientId = getTabClientId();
 
       for (const job of jobs.filter((job) => transports.has(job.transport))) {
+        // Only the terminal with an existing permission for this exact device
+        // may claim the job. Other open POS tabs leave it queued for its owner.
+        if (!(await canPrintJobOnThisTerminal(job))) continue;
+        try {
+          await axiosClient.post(`/print-jobs/frontend/${job.id}/claim`, { clientId });
+        } catch (claimError: any) {
+          if (claimError.response?.status === 409) continue;
+          throw claimError;
+        }
+
+        let payloadBase64: string;
+        try {
+          const payloadResponse = await axiosClient.get(`/print-jobs/frontend/${job.id}/payload`, { params: { clientId } });
+          payloadBase64 = payloadResponse.data.payloadBase64;
+        } catch (payloadError) {
+          console.error(`Could not fetch payload for claimed print job ${job.id}:`, payloadError);
+          continue;
+        }
+
         let success = false;
         let errorMessage = '';
         let failure: PrinterFailureCopy | null = null;
 
         try {
-          const payload = Uint8Array.from(atob(job.payloadBase64), c => c.charCodeAt(0));
+          const payload = Uint8Array.from(atob(payloadBase64), c => c.charCodeAt(0));
 
           if (job.transport === 'USB') {
             success = await printViaUSB(job, payload);
@@ -101,8 +153,9 @@ export function useHardwarePrinter() {
           }
         }
 
-        // ACK the job (the backend also notifies Owner/Manager on FAILED).
+        // ACK only the job leased to this user and tab.
         await axiosClient.post(`/print-jobs/frontend/${job.id}/ack`, {
+          clientId,
           status: success ? 'PRINTED' : 'FAILED',
           error: success ? null : errorMessage,
         });
@@ -381,24 +434,9 @@ async function printViaBluetooth(job: PrintJob, payload: Uint8Array): Promise<bo
 
   const devices = await (navigator as any).bluetooth.getDevices();
 
-  // Web Bluetooth exposes an opaque, case-sensitive device id instead of a MAC
-  // address, so match it exactly. Records saved before that (or by hand) may
-  // hold a MAC, so fall back to a case-insensitive match, then to the first
-  // permitted device.
-  let targetDevice = printerId
-    ? devices.find((d: any) => d.id === printerId || d.name?.includes(printerId))
-    : undefined;
-
-  if (!targetDevice && printerId) {
-    const needle = printerId.toLowerCase();
-    targetDevice = devices.find(
-      (d: any) => d.id?.toLowerCase() === needle || d.name?.toLowerCase().includes(needle),
-    );
-  }
-
-  if (!targetDevice && devices.length > 0) {
-    targetDevice = devices[0]; // Fallback to first paired
-  }
+  // Web Bluetooth IDs are opaque and case-sensitive; never guess or print to
+  // a different permitted device when this terminal lacks the configured one.
+  const targetDevice = printerId ? devices.find((d: any) => d.id === printerId) : undefined;
 
   if (!targetDevice) {
     throw printError('BLUETOOTH_NOT_PAIRED', i18n.t('printers.bluetoothNotPaired'));

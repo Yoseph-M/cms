@@ -100,6 +100,8 @@ function ipv4MatchesCidr(ip: number, cidr: string): boolean {
 export function isAllowedPrinterAddress(address: string): boolean {
   const ip = ipv4ToNumber(address);
   if (ip === null) return false;
+  const blockedCidrs = ['0.0.0.0/8', '127.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4', '240.0.0.0/4'];
+  if (blockedCidrs.some((cidr) => ipv4MatchesCidr(ip, cidr))) return false;
   const configured = process.env.PRINTER_ALLOWED_CIDRS;
   const cidrs = configured === undefined
     ? DEFAULT_PRINTER_CIDRS

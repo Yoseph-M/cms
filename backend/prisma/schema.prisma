@@ -60,6 +60,12 @@ enum PrintJobStatus {
   CANCELLED
 }
 
+enum PrintJobKind {
+  KITCHEN_TICKET
+  RECEIPT
+  TEST
+}
+
 enum AttendanceStatus {
   PRESENT
   ABSENT
@@ -753,6 +759,7 @@ model PrintJob {
   order         Order?         @relation(fields: [orderId], references: [id])
   station       String
   transport     PrintTransport
+  kind          PrintJobKind?
   status        PrintJobStatus @default(QUEUED)
   attempts      Int            @default(0)
   maxAttempts   Int            @default(3)
@@ -764,7 +771,10 @@ model PrintJob {
   claimedById   String?        @db.ObjectId
   claimedBy     PrintAgent?    @relation("AgentPrintJobs", fields: [claimedById], references: [id])
   claimedAt     DateTime?      // When job was claimed (for lease tracking)
+  claimedByUserId String?
+  claimedByClientId String?
   lastAttemptAt DateTime?      // Last server-side dispatch attempt (NETWORK transport)
+  queuedAt      DateTime?
   printedAt     DateTime?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
